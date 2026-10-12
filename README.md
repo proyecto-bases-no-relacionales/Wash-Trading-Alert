@@ -11,6 +11,34 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 | Diego Haro Sandoval | 209688| [DiegoHaroS](https://github.com/DiegoHaroS) |
 | David Corzo Sánchez Ortiz | 217820 | [dacorzo](https://github.com/dacorzo) |
 
+## Origen y Autoría
+
+* **Entidad Responsable:** Binance Holdings Ltd. (plataforma global de intercambio de criptoactivos Binance.com).
+* **Mecanismo de Recolección y Generación:**
+  La información se origina directamente en el *Matching Engine* centralizado de Binance, alojado en sus centros de datos de ultra baja latencia. Este motor empareja órdenes de compra y venta (*limit* y *market orders*) en microsegundos dentro del libro de órdenes (*order book*).
+* **Transmisión y Acceso Público:**
+  Una vez ejecutadas y consolidadas las transacciones individuales generadas por una misma orden tomadora (*taker*), el sistema serializa el evento y lo emite en tiempo real a través de WebSockets sobre TCP/TLS. Binance expone este flujo de forma pública, abierta y gratuita, permitiendo la ingesta continua de datos de mercado sin requerir llaves de autenticación (API Keys) para la escucha de eventos.
+
+
+## Diccionario de Datos
+
+El stream de transacciones agregadas (`aggTrade`) emite eventos en formato JSON con la siguiente estructura oficial:
+
+```json
+{
+  "e": "aggTrade",
+  "E": 1672515782136,
+  "s": "BNBBTC",
+  "a": 12345,
+  "p": "0.001",
+  "q": "100",
+  "f": 100,
+  "l": 105,
+  "T": 1672515782136,
+  "m": true,
+  "M": true
+}
+```
 
 ## Clasificación de Variables
 
