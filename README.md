@@ -8,7 +8,8 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 |  | | |
 |  |  |
 | Sofia Velazquez Velazquez | 222048 | [sofivelqz](https://github.com/sofivelqz) |
-| Diego Haro Sandoval | 209688| [DiegoHaroS](https://github.com/DiegoHaroS) | 
+| Diego Haro Sandoval | 209688| [DiegoHaroS](https://github.com/DiegoHaroS) |
+| David Corzo Sánchez Ortiz | 217820 | [dacorzo](https://github.com/dacorzo) |
 
 
 ## Clasificación de Variables
