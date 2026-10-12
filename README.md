@@ -71,3 +71,33 @@ Los atributos `a`, `f` y `l` son valores enteros, pero su función es identifica
 Los atributos `E` y `T` son timestamps Unix expresados en milisegundos, lo cual permite ordenarlos cronológicamente.
 
 El stream no contiene texto no estructurado, ya que todos sus atributos tienen un formato definido.
+
+## Consideraciones Éticas
+
+### Manejo de datos sensibles
+
+El stream `aggTrade` no contiene datos personales ni sensibles. Ninguno de los 11 atributos identifica a un usuario, cuenta, billetera o dirección IP: los campos `a`, `f` y `l` identifican operaciones, no personas, y el campo `m` solo indica el rol de mercado (maker o taker) de la operación, sin revelar quién la realizó. Además, los datos se obtienen de un canal público, abierto y sin autenticación, por lo que no se accede a información privada ni restringida.
+
+Aun así, identificamos un riesgo a futuro: si el proyecto cruzara este stream con datos externos (por ejemplo, direcciones de billeteras en blockchain o información de cuentas), podría volverse posible reidentificar a participantes del mercado. Por ello, el alcance se limita a cruzar el stream únicamente con metadata de tokens y exchanges, que no contiene información personal.
+
+### Riesgos de sesgo
+
+| Tipo de sesgo | Descripción | Mitigación |
+|---|---|---|
+| Sesgo de selección | Elegir solo ciertos pares (p. ej. BTCUSDT, ETHUSDT) sobrerrepresenta los activos más líquidos y deja fuera los de bajo volumen. | Documentar los pares elegidos y el criterio de selección; no generalizar los resultados a todo el mercado. |
+| Sesgo temporal | Capturar datos en una ventana corta puede reflejar condiciones atípicas (alta volatilidad, noticias, horarios de mayor actividad). | Registrar la fecha y duración de la captura, y señalar que los resultados corresponden a ese periodo. |
+| Sesgo de fuente única | Binance es solo un exchange; sus operaciones no representan el mercado cripto completo. | Indicar explícitamente que el análisis aplica solo a Binance. |
+| Pérdida de eventos | Las desconexiones del WebSocket (Binance cierra las conexiones cada 24 horas) o la saturación del consumidor pueden causar huecos en los datos. | Usar los IDs secuenciales (`a`) para detectar huecos y reconectar automáticamente. |
+| Sesgo de interpretación | Interpretar `m` (maker/taker) como "compra o venta" o inferir intenciones de los participantes puede llevar a conclusiones erróneas. | Apegarse a la definición oficial de cada atributo del diccionario de datos. |
+| Datos manipulados | El stream puede incluir operaciones de *wash trading* u otras prácticas de manipulación que inflan el volumen. | Reconocer esta limitación al interpretar volúmenes y precios. |
+
+### Dilemas éticos
+
+- **Asesoría financiera:** los resultados de este proyecto tienen fines académicos. No constituyen recomendaciones de inversión, y cualquier visualización o análisis debe aclararlo.
+- **Uso indebido de la información:** un sistema de procesamiento en tiempo real podría adaptarse para estrategias de *front-running* o manipulación de mercado. El proyecto se limita al análisis y no ejecuta operaciones ni automatiza decisiones de compra o venta.
+- **Detección de manipulación:** analizar patrones sospechosos sin evidencia suficiente puede llevar a acusaciones infundadas. Cualquier patrón detectado se presentará como un indicio estadístico, no como prueba de conducta ilícita.
+- **Cumplimiento de términos de uso:** se respetan los límites de conexión y las condiciones de uso de la API pública de Binance, evitando sobrecargar sus servidores.
+
+### Conclusión
+
+El proyecto presenta un riesgo ético bajo en cuanto a privacidad, ya que los datos son públicos y anónimos. Los principales riesgos están en la interpretación de los resultados (sesgos de selección, temporalidad y fuente) y en el posible uso inadecuado de los análisis, por lo que se documentan las limitaciones del conjunto de datos y se aclara el alcance académico del trabajo.
