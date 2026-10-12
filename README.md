@@ -76,20 +76,20 @@ El stream no contiene texto no estructurado, ya que todos sus atributos tienen u
 
 ### Datos sensibles
 
-El stream aggTrade no tiene datos personales. Ninguno de sus 11 atributos identifica a una persona, cuenta o billetera: los campos `a`, `f` y `l` solo identifican operaciones y `m` únicamente indica si el comprador fue maker o taker. Además, los datos vienen de un canal público de Binance que no requiere autenticación. El único riesgo sería cruzar el stream con datos externos que sí permitan identificar usuarios, por eso solo lo vamos a combinar con metadata de tokens y exchanges.
+El stream aggTrade no contiene datos personales. Ninguno de sus 11 atributos identifica a una persona, cuenta o billetera: los campos `a`, `f` y `l` identifican operaciones y el campo `m` solo indica si el comprador actuó como maker o taker. Los datos provienen de un canal público de Binance que no requiere autenticación, por lo que no se accede a información privada. El único riesgo posible sería cruzar el stream con datos externos que permitan identificar usuarios; por ello, el enriquecimiento se limita a datasets estáticos de metadata de tokens y pares de trading [por ejemplo, el endpoint público exchangeInfo de Binance y un dataset de metadata de criptomonedas], que no contienen información personal. Aun así, el acceso a los datos almacenados se restringe mediante roles y permisos en cada capa de la arquitectura.
 
 ### Sesgos
 
-- **Selección:** si solo analizamos pares muy líquidos como BTCUSDT o ETHUSDT, los resultados no representan a las monedas de bajo volumen.
-- **Temporal:** capturar en una ventana corta puede reflejar condiciones atípicas del mercado, así que registraremos fecha y duración de la captura.
-- **Fuente única:** los datos son solo de Binance, no de todo el mercado cripto.
-- **Pérdida de eventos:** si el WebSocket se desconecta pueden faltar datos. Usaremos el ID `a` para detectar huecos.
-- **Manipulación:** el volumen puede incluir operaciones de wash trading, por lo que hay que tomarlo con cuidado.
+- **Selección:** se capturarán únicamente los pares [BTCUSDT, ETHUSDT, BNBUSDT, SOLUSDT y XRPUSDT], todos de alta liquidez, por lo que los resultados no representan a las monedas de bajo volumen.
+- **Temporal:** la captura abarcará [48 horas, del DD/MM/2026 al DD/MM/2026], por lo que las conclusiones corresponden a ese periodo y no al comportamiento general del mercado.
+- **Fuente única:** los datos provienen solo de Binance y no reflejan el mercado cripto completo.
+- **Pérdida de eventos:** las desconexiones del WebSocket pueden generar huecos en los datos. Se utiliza el identificador secuencial `a` para detectarlos y se implementa reconexión automática.
+- **Manipulación:** el volumen puede incluir operaciones de wash trading, por lo que debe interpretarse con cautela.
 
 ### Dilemas éticos
 
-El proyecto es académico y sus resultados no son asesoría financiera. Tampoco ejecutamos operaciones ni automatizamos compras o ventas, para evitar un uso indebido como el front-running. Si llegamos a detectar patrones raros, los presentaremos como indicios y no como pruebas de manipulación. También respetaremos los límites de conexión de la API de Binance.
+El proyecto tiene fines académicos y sus resultados no constituyen asesoría financiera. El sistema no ejecuta operaciones ni automatiza decisiones de compra o venta, lo que evita un uso indebido como el front-running. Los patrones atípicos que se lleguen a detectar se presentan como indicios estadísticos y no como pruebas de manipulación. Además, se respetan los límites de conexión de la API pública de Binance.
 
 ### Conclusión
 
-El riesgo ético en privacidad es bajo porque los datos son públicos y anónimos. Los riesgos principales están en la interpretación de los resultados, por lo que documentamos las limitaciones del conjunto de datos.
+El riesgo ético en materia de privacidad es bajo, ya que los datos son públicos y anónimos. Los riesgos principales están en la interpretación de los resultados, por lo que se documentan las limitaciones del conjunto de datos y el alcance académico del proyecto.
