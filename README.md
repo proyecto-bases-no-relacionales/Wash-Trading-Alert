@@ -39,6 +39,19 @@ El stream de transacciones agregadas (`aggTrade`) emite eventos en formato JSON 
   "M": true
 }
 ```
+| Atributo | Nombre | Tipo de Dato | Definición Técnica / Significado |
+| :--- | :--- | :--- | :--- |
+| `e` | Event Type | String | Identificador del tipo de evento emitido por el stream (constante: `"aggTrade"`). |
+| `E` | Event Time | Integer (int64) | Marca de tiempo Unix en milisegundos en la que el gateway emitió el evento. |
+| `s` | Symbol | String | Par o ticker financiero negociado (ej. `"BNBBTC"`). |
+| `a` | Aggregate Trade ID | Integer (int64) | Identificador numérico secuencial único asignado al trade agregado. |
+| `p` | Price | String (Float) | Precio unitario al que se ejecutó la operación (transmitido en texto para preservar precisión decimal). |
+| `q` | Quantity | String (Float) | Cantidad o volumen transaccionado del activo base (transmitido en texto para preservar precisión decimal). |
+| `f` | First Trade ID | Integer (int64) | Identificador del primer trade individual consolidado en este lote. |
+| `l` | Last Trade ID | Integer (int64) | Identificador del último trade individual consolidado en este lote. |
+| `T` | Trade Time | Integer (int64) | Marca de tiempo Unix en milisegundos en la que ocurrió el emparejamiento físico en el matching engine. |
+| `m` | Is Buyer Maker | Boolean | Indicador del rol de mercado: `true` si la orden compradora era pasiva preexistente (*maker*); `false` si el comprador tomó la liquidez (*taker*). |
+| `M` | Ignore | Boolean | Atributo reservado por Binance para retrocompatibilidad interna (sin valor analítico). |
 
 ## Clasificación de Variables
 
