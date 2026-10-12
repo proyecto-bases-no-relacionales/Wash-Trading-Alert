@@ -17,10 +17,10 @@ Los 11 atributos del stream `aggTrade` se clasifican según la naturaleza de los
 
 | Clasificación | Atributos | Cantidad |
 |---|---|---|
-| Cuantitativas | `p`, `q` | 2 |
-| Cualitativas | `e`, `s`, `m`, `M` | 4 |
-| Identificadores | `a`, `f`, `l` | 3 |
-| Temporales | `E`, `T` | 2 |
+| Cuantitativas | `p`(Price), `q`(Quantity) | 2 |
+| Cualitativas | `e`(Event Type), `s`(Symbol), `m`(Is Buyer Maker), `M`(Ignore) | 4 |
+| Identificadores | `a`(Aggregate Trade ID), `f`(First Trade ID), `l`(Last Trade ID) | 3 |
+| Temporales | `E`(Event Time), `T`(Trade Time) | 2 |
 | Texto no estructurado | Ninguno | 0 |
 | **Total** | | **11** |
 
