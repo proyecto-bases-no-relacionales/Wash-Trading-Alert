@@ -11,6 +11,18 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 | Diego Haro Sandoval | 209688| [DiegoHaroS](https://github.com/DiegoHaroS) |
 | David Corzo Sánchez Ortiz | 217820 | [dacorzo](https://github.com/dacorzo) |
 
+## Enlaces a las APIs y documentación
+**Binance:** wss://stream.binance.com:9443
+**Documentación:** https://developers.binance.com/en/docs/introduction
+
+## Resumen
+Los WebSocket streams de Binance, uno de los marketplaces crypto más grandes del mundo, son un flujo de datos constantes en tiempo real. La API provee en tiempo real datos de las operaciones en formato JSON. Es importante notar que la información dada en el stream de transacciones no refleja información de transacciones privadas, sino información de mercado. Las operaciones se agrupan principalmente en: 
+<ul>
+  <li>Información sobre las operaciones</li>
+  <li>Libro de órdenes en general</li>
+  <li>Estadísticas agrupadas</li>
+</ul>
+
 ## Origen y Autoría
 
 * **Entidad Responsable:** Binance Holdings Ltd. (plataforma global de intercambio de criptoactivos Binance.com).
