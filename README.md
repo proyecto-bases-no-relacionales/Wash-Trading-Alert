@@ -5,7 +5,6 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 
 | Nombre Completo | Clave Única | GitHub |
 | :--- | :--- | :--- |
-|  | | |
 | Luis Fernando Reyes Altamirano | 214734 | [LuisRyes](https://github.com/LuisRyes) |
 | Sofia Velazquez Velazquez | 222048 | [sofivelqz](https://github.com/sofivelqz) |
 | Diego Haro Sandoval | 209688| [DiegoHaroS](https://github.com/DiegoHaroS) |
