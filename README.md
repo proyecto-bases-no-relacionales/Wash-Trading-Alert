@@ -7,33 +7,43 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 | :--- | :--- | :--- |
 | Luis Fernando Reyes Altamirano | 214734 | [LuisRyes](https://github.com/LuisRyes) |
 | Sofia Velazquez Velazquez | 222048 | [sofivelqz](https://github.com/sofivelqz) |
-| Diego Haro Sandoval | 209688| [DiegoHaroS](https://github.com/DiegoHaroS) |
+| Diego Haro Sandoval | 209688 | [DiegoHaroS](https://github.com/DiegoHaroS) |
 | David Corzo Sánchez Ortiz | 217820 | [dacorzo](https://github.com/dacorzo) |
 
-## Enlaces a las APIs y documentación
-**Binance:** wss://stream.binance.com:9443
-**Documentación:** https://developers.binance.com/en/docs/introduction
+## Enlaces a las APIs y Documentación
 
-## Resumen
-Los WebSocket streams de Binance, uno de los marketplaces crypto más grandes del mundo, son un flujo de datos constantes en tiempo real. La API provee en tiempo real datos de las operaciones en formato JSON. Es importante notar que la información dada en el stream de transacciones no refleja información de transacciones privadas, sino información de mercado. Las operaciones se agrupan principalmente en: 
-<ul>
-  <li>Información sobre las operaciones</li>
-  <li>Libro de órdenes en general</li>
-  <li>Estadísticas agrupadas</li>
-</ul>
+- **Documentación Oficial de Binance Spot WebSockets:** [Binance WebSocket Streams Documentation](https://developers.binance.com/docs/binance-spot-api-docs/web-socket-streams)[cite: 2]
+- **Especificación de Aggregate Trades (`aggTrade`):** [Binance aggTrade Streams](https://developers.binance.com/docs/binance-spot-api-docs/web-socket-streams#aggregate-trade-streams)[cite: 2]
+- **Base WebSocket Endpoint:** `wss://stream.binance.com:9443/ws/<symbol>@aggTrade`
+- **Endpoint Multiplexado (Stream Combinado):**  
+  `wss://stream.binance.com:9443/stream?streams=btcusdt@aggTrade/ethusdt@aggTrade/bnbusdt@aggTrade/solusdt@aggTrade/xrpusdt@aggTrade`
+
+## Resumen del Stream de Datos
+
+El stream seleccionado corresponde a los **Trades Agregados (`aggTrade`)** de Binance Spot, el exchange de activos digitales con mayor volumen de negociación global. Proporciona un flujo continuo y en tiempo real de transacciones de compra y venta ejecutadas en el mercado al contado.
+
+Un trade agregado consolida automáticamente múltiples transacciones individuales ejecutadas por una misma orden tomadora (*taker*) al mismo nivel de precio y timestamp dentro del libro de órdenes, optimizando el ancho de banda y la fidelidad del flujo transaccional. La información capturada incluye precios de ejecución, volúmenes de mercado, marcas de tiempo en milisegundos, identificadores unívocos de trade y el rol del comprador (*maker* vs. *taker*)[cite: 2].
+
+**Propósito del Proyecto:**  
+El objetivo central es capturar e ingerir de manera concurrente el flujo transaccional de Bitcoin (`BTCUSDT`) junto con las principales altcoins (`ETHUSDT`, `SOLUSDT`, `BNBUSDT`, `XRPUSDT`)[cite: 1, 2]. A través de una arquitectura distribuida no relacional, se modelará el comportamiento del flujo de órdenes en alta frecuencia para cuantificar la transmisión de liquidez, la propagación de volatilidad y los rezagos temporales (*lead-lag effect*) de Bitcoin hacia el resto del mercado cripto.
+
+### Cumplimiento de Criterios del Stream
+
+- **Datos Reales:** Transacciones monetarias de mercado ejecutadas en vivo en Binance Spot[cite: 1].
+- **Caudal Mínimo ($\ge 1$ evento/segundo):** Al consumir pares de alta liquidez en modo multiplexado, el flujo promedio supera decenas a cientos de eventos por segundo, cumpliendo el umbral mínimo exigido[cite: 1].
+- **Atributos por Evento ($\ge 10$ atributos):** El payload oficial de `aggTrade` contiene exactamente 11 atributos distintos por evento[cite: 1, 2].
 
 ## Origen y Autoría
 
-* **Entidad Responsable:** Binance Holdings Ltd. (plataforma global de intercambio de criptoactivos Binance.com).
-* **Mecanismo de Recolección y Generación:**
+- **Entidad Responsable:** Binance Holdings Ltd. (plataforma global de intercambio de criptoactivos Binance.com)[cite: 2].
+- **Mecanismo de Recolección y Generación:**  
   La información se origina directamente en el *Matching Engine* centralizado de Binance, alojado en sus centros de datos de ultra baja latencia. Este motor empareja órdenes de compra y venta (*limit* y *market orders*) en microsegundos dentro del libro de órdenes (*order book*).
-* **Transmisión y Acceso Público:**
+- **Transmisión y Acceso Público:**  
   Una vez ejecutadas y consolidadas las transacciones individuales generadas por una misma orden tomadora (*taker*), el sistema serializa el evento y lo emite en tiempo real a través de WebSockets sobre TCP/TLS. Binance expone este flujo de forma pública, abierta y gratuita, permitiendo la ingesta continua de datos de mercado sin requerir llaves de autenticación (API Keys) para la escucha de eventos.
-
 
 ## Diccionario de Datos
 
-El stream de transacciones agregadas (`aggTrade`) emite eventos en formato JSON con la siguiente estructura oficial:
+El stream de transacciones agregadas (`aggTrade`) emite eventos en formato JSON con la siguiente estructura oficial[cite: 2]:
 
 ```json
 {
