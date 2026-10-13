@@ -18,6 +18,16 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 - **Endpoint Multiplexado (Stream Combinado):**  
   `wss://stream.binance.com:9443/stream?streams=btcusdt@aggTrade/ethusdt@aggTrade/bnbusdt@aggTrade/solusdt@aggTrade/xrpusdt@aggTrade`
 
+## Estructura del Repositorio
+
+```text
+├── README.md
+├── docs/             # Documentación adicional, diagramas y especificaciones
+├── infrastructure/   # Scripts de despliegue, Docker Compose y configuraciones NoSQL (Etapa 2)
+├── ingestion/        # Consumidor WebSocket y pipeline de ingesta a base de datos (Etapa 3)
+└── analytics/        # Jobs de procesamiento distribuido, Spark y análisis OLAP (Etapa 4 y 5)
+```
+
 ## Resumen del Stream de Datos
 
 El stream seleccionado corresponde a los **Trades Agregados (`aggTrade`)** de Binance Spot, el exchange de activos digitales con mayor volumen de negociación global. Proporciona un flujo continuo y en tiempo real de transacciones de compra y venta ejecutadas en el mercado al contado.
