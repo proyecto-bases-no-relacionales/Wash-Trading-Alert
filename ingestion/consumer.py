@@ -9,10 +9,11 @@ from pymongo import MongoClient
 COINS = ["btcusdt", "ethusdt", "bnbusdt", "solusdt", "xrpusdt"]
 STREAMS = "/".join(f"{c}@aggTrade/{c}@bookTicker" for c in COINS)
 URL = f"wss://stream.binance.com:9443/stream?streams={STREAMS}"
-MONGO_URI = "mongodb://localhost:27017"
+MONGO_URI = "mongodb://localhost:27017"  # this is the mongos router
 
 # --- Connect to MongoDB ---
-client = MongoClient(MONGO_URI)
+# w="majority": an insert only counts as saved once most replicas of the shard have it
+client = MongoClient(MONGO_URI, w="majority")
 db = client["binance"]
 trades = db["trades"]   # aggTrade events
 book = db["book"]       # bookTicker events
