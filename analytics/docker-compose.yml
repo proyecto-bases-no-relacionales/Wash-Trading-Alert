@@ -1,0 +1,61 @@
+services:
+  hive-metastore-db:
+    image: postgres:15-alpine
+    container_name: hive-metastore-db
+    environment:
+      POSTGRES_DB: metastore
+      POSTGRES_USER: hive
+      POSTGRES_PASSWORD: hive_password
+    volumes:
+      - hive_metastore_db:/var/lib/postgresql/data
+    networks:
+      - pipeline_net
+    restart: unless-stopped
+
+  hive-metastore:
+    image: apache/hive:4.0.0
+    container_name: hive-metastore
+    hostname: hive-metastore
+    command: ["/opt/hive/bin/hive", "--service", "metastore"]
+    environment:
+      SERVICE_NAME: metastore
+      DB_DRIVER: postgres
+      HIVE_CUSTOM_CONF_DIR: /opt/hive/conf
+      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+      IS_RESUME: "true"
+    ports:
+      - "9083:9083"
+    volumes:
+      - hive_warehouse:/opt/hive/data/warehouse
+    depends_on:
+      - namenode_check
+      - hive-metastore-db
+    networks:
+      - pipeline_net
+    restart: unless-stopped
+
+  hive-server2:
+    image: apache/hive:4.0.0
+    container_name: hive-server2
+    hostname: hive-server2
+    command: ["/opt/hive/bin/hiveserver2"]
+    environment:
+      SERVICE_NAME: hiveserver2
+      HIVE_CUSTOM_CONF_DIR: /opt/hive/conf
+      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+    ports:
+      - "10000:10000"
+      - "10002:10002"
+    depends_on:
+      - hive-metastore
+    networks:
+      - pipeline_net
+    restart: unless-stopped
+
+networks:
+  pipeline_net:
+    external: true
+
+volumes:
+  hive_metastore_db: {}
+  hive_warehouse: {}
