@@ -29,22 +29,62 @@ book = db["book"]       # bookTicker events
 
 async def main():
     saved = 0
-    async with websockets.connect(URL) as ws:
-        print("Connected to Binance. Saving to MongoDB... (Ctrl+C to stop)")
-        while True:
-            msg = json.loads(await ws.recv())
-            stream = msg["stream"]          # e.g. "btcusdt@aggTrade"
-            doc = msg["data"]               # the actual event
-            doc["ingested_at"] = datetime.now(timezone.utc)
+    retry_delay = 5
 
-            if stream.endswith("@aggTrade"):
-                trades.insert_one(doc)
-            elif stream.endswith("@bookTicker"):
-                book.insert_one(doc)
+    while True:
+        try:
+            print("Connecting to Binance...")
 
-            saved += 1
-            if saved % 500 == 0:
-                print(f"{saved} events saved")
+            async with websockets.connect(
+                URL,
+                ping_interval=20,
+                ping_timeout=20
+            ) as ws:
+
+                print("Connected to Binance. Saving to MongoDB...")
+                retry_delay = 5
+
+                while True:
+                    msg = json.loads(await ws.recv())
+                    stream = msg["stream"]
+                    doc = msg["data"]
+                    doc["ingested_at"] = datetime.now(timezone.utc)
+
+                    if stream.endswith("@aggTrade"):
+                        trades.insert_one(doc)
+                    elif stream.endswith("@bookTicker"):
+                        book.insert_one(doc)
+                    else:
+                        continue
+
+                    saved += 1
+
+                    if saved % 500 == 0:
+                        print(f"{saved} events saved")
+
+        except (
+            websockets.exceptions.ConnectionClosed,
+            OSError,
+            TimeoutError
+        ) as e:
+            print(f"WebSocket disconnected: {e}")
+            print(f"Reconnecting in {retry_delay} seconds...")
+
+            await asyncio.sleep(retry_delay)
+            retry_delay = min(retry_delay * 2, 60)
+
+        except asyncio.CancelledError:
+            print("Consumer cancelled.")
+            raise
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\nConsumer stopped by user.")
+    finally:
+        client.close()
 
 
 asyncio.run(main())
