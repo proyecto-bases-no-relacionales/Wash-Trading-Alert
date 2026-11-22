@@ -1,15 +1,23 @@
 import asyncio
 import json
+import os
 from datetime import datetime, timezone
 
 import websockets
+from dotenv import load_dotenv
 from pymongo import MongoClient
+
+load_dotenv()  # reads the .env file in the repo root
 
 # --- Settings ---
 COINS = ["btcusdt", "ethusdt", "bnbusdt", "solusdt", "xrpusdt"]
 STREAMS = "/".join(f"{c}@aggTrade/{c}@bookTicker" for c in COINS)
 URL = f"wss://stream.binance.com:9443/stream?streams={STREAMS}"
-MONGO_URI = "mongodb://localhost:27017"  # this is the mongos router
+# Log in as the insert-only "ingestor" user through the mongos router.
+# Passwords come from the .env file (see env.example).
+INGEST_USER = os.environ.get("INGEST_USER", "ingestor")
+INGEST_PASS = os.environ["INGEST_PASS"]
+MONGO_URI = f"mongodb://{INGEST_USER}:{INGEST_PASS}@localhost:27017/?authSource=admin"
 
 # --- Connect to MongoDB ---
 # w="majority": an insert only counts as saved once most replicas of the shard have it

@@ -1,61 +1,76 @@
-# MongoDB sharded cluster for the project
+# MongoDB sharded cluster for the project (with authentication)
 #   - 1 config server replica set (3 nodes): stores the cluster's metadata
 #   - 2 shards, each a replica set of 3 nodes: store the actual data
 #   - 1 mongos router: the single door your code connects to (localhost:27017)
+# Every node uses the same keyfile (infrastructure/mongo-keyfile) to authenticate
+# with the others, and clients must log in with a user and password.
 
 x-mongo: &mongo
   image: mongo:7
   restart: unless-stopped
 
 services:
-  # ---------- Config server replica set ----------
   cfg1:
     <<: *mongo
-    command: mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all
-    volumes: [cfg1:/data/configdb]
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - cfg1:/data/configdb
+      - ./mongo-keyfile:/keyfile-src:ro
   cfg2:
     <<: *mongo
-    command: mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all
-    volumes: [cfg2:/data/configdb]
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - cfg2:/data/configdb
+      - ./mongo-keyfile:/keyfile-src:ro
   cfg3:
     <<: *mongo
-    command: mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all
-    volumes: [cfg3:/data/configdb]
-
-  # ---------- Shard 1 replica set ----------
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - cfg3:/data/configdb
+      - ./mongo-keyfile:/keyfile-src:ro
   s1a:
     <<: *mongo
-    command: mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all
-    volumes: [s1a:/data/db]
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - s1a:/data/db
+      - ./mongo-keyfile:/keyfile-src:ro
   s1b:
     <<: *mongo
-    command: mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all
-    volumes: [s1b:/data/db]
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - s1b:/data/db
+      - ./mongo-keyfile:/keyfile-src:ro
   s1c:
     <<: *mongo
-    command: mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all
-    volumes: [s1c:/data/db]
-
-  # ---------- Shard 2 replica set ----------
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - s1c:/data/db
+      - ./mongo-keyfile:/keyfile-src:ro
   s2a:
     <<: *mongo
-    command: mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all
-    volumes: [s2a:/data/db]
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - s2a:/data/db
+      - ./mongo-keyfile:/keyfile-src:ro
   s2b:
     <<: *mongo
-    command: mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all
-    volumes: [s2b:/data/db]
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - s2b:/data/db
+      - ./mongo-keyfile:/keyfile-src:ro
   s2c:
     <<: *mongo
-    command: mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all
-    volumes: [s2c:/data/db]
-
-  # ---------- Router ----------
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    volumes:
+      - s2c:/data/db
+      - ./mongo-keyfile:/keyfile-src:ro
   mongos:
     <<: *mongo
-    command: mongos --configdb cfgRS/cfg1:27017,cfg2:27017,cfg3:27017 --port 27017 --bind_ip_all
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongos --configdb cfgRS/cfg1:27017,cfg2:27017,cfg3:27017 --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
     ports:
       - "27017:27017"
+    volumes:
+      - ./mongo-keyfile:/keyfile-src:ro
     depends_on: [cfg1, cfg2, cfg3, s1a, s1b, s1c, s2a, s2b, s2c]
 
 volumes:
