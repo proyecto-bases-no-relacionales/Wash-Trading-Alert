@@ -47,7 +47,7 @@ $ADMIN --eval "
 sh.addShard('shard1RS/s1a:27017,s1b:27017,s1c:27017');
 sh.addShard('shard2RS/s2a:27017,s2b:27017,s2c:27017');
 sh.enableSharding('binance');
-sh.shardCollection('binance.trades', {s: 1, T: 1});
+sh.shardCollection("binance.trades", { s: 1, a: 1 });
 sh.shardCollection('binance.book', {s: 1, ingested_at: 1});
 
 const admin = db.getSiblingDB('admin');
