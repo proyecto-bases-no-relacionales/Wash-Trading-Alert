@@ -36,6 +36,8 @@ proyecto-final/
 │
 ├── ingestion/                 # Capa de ingesta de datos (Etapa 3)
 │   └── consumer.py            # WebSocket, batches, reconexión y métricas
+│   ├── prueba_continuidad.ps1 
+│   └── prueba_failover.ps1
 │
 └── analytics/                 # Procesamiento y análisis (Etapas 4 y 5)
                                # Hadoop, HDFS, Hive y consultas analíticas
@@ -554,7 +556,7 @@ Los tres documentos rechazados por duplicidad no representan necesariamente oper
 
 ### Evidencias
 
-El código correspondiente a esta fase de optimización se encuentra disponible en el repositorio del proyecto, principalmente en `ingestion/consumer.py`, que contiene la implementación del consumidor WebSocket, inserción por lotes, reconexión automática, manejo de duplicados y registro de métricas.
+El código correspondiente a esta fase de optimización se encuentra disponible en el repositorio del proyecto, principalmente en `ingestion/consumer.py`, que contiene la implementación del consumidor WebSocket, inserción por lotes, reconexión automática, manejo de duplicados y registro de métricas. Además, `ingestion/prueba_continuidad.ps1` ejecuta las consultas para verificar la continuidad de los identificadores de operaciones agregadas de Binance,`ingestion/prueba_failover.ps1` permite reproducir la prueba de tolerancia a fallos mediante la interrupción y recuperación de un nodo del clúster y finalmente, `infrastructure/init-cluster.sh` configura los índices de las colecciones.
 
 Para ejecutar el consumidor, una vez inicializada la infraestructura y configuradas las variables de entorno, se utiliza:
 
