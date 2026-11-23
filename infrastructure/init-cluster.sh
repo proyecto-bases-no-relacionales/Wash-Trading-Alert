@@ -50,6 +50,19 @@ sh.enableSharding('binance');
 sh.shardCollection("binance.trades", { s: 1, a: 1 });
 sh.shardCollection('binance.book', {s: 1, ingested_at: 1});
 
+const binance = db.getSiblingDB('binance');
+
+// Índice único para evitar trades duplicados
+binance.trades.createIndex(
+    { s: 1, a: 1 },
+    { unique: true }
+);
+
+// Índice para consultar los trades más recientes
+binance.trades.createIndex(
+    { s: 1, T: -1 }
+);
+
 const admin = db.getSiblingDB('admin');
 
 // ingestor: can ONLY insert into the binance database (write-only)
