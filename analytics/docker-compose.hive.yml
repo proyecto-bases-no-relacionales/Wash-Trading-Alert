@@ -20,6 +20,10 @@ services:
     environment:
       SERVICE_NAME: metastore
       DB_DRIVER: postgres
+      HIVE_METASTORE_DB_TYPE: postgres
+      HIVE_METASTORE_DB_URL: jdbc:postgresql://hive-metastore-db:5432/metastore
+      HIVE_METASTORE_DB_USER: hive
+      HIVE_METASTORE_DB_PASSWORD: hive_password
       HIVE_CUSTOM_CONF_DIR: /opt/hive/conf
       CORE_CONF_fs_defaultFS: hdfs://namenode:9000
       IS_RESUME: "true"
@@ -28,7 +32,6 @@ services:
     volumes:
       - hive_warehouse:/opt/hive/data/warehouse
     depends_on:
-      - namenode_check
       - hive-metastore-db
     networks:
       - pipeline_net
@@ -41,6 +44,7 @@ services:
     command: ["/opt/hive/bin/hiveserver2"]
     environment:
       SERVICE_NAME: hiveserver2
+      HIVE_CONF_hive_metastore_uris: thrift://hive-metastore:9083
       HIVE_CUSTOM_CONF_DIR: /opt/hive/conf
       CORE_CONF_fs_defaultFS: hdfs://namenode:9000
     ports:
