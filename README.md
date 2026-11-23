@@ -766,3 +766,87 @@ MongoDB (binance.trades / binance.book)
 La infraestructura HDFS y las pruebas de almacenamiento están completadas. La exportación de datos reales desde MongoDB y la validación integral con Hive están pendientes de la integración con los demás componentes del equipo.
 
 Para instrucciones y detalles adicionales, consultar [`hadoop/README.md`](hadoop/README.md).
+
+## Hive e Integración de Datos — Capa Analítica
+
+La capa analítica utiliza Apache Hive 4.0.0 respaldado por PostgreSQL 15 como Metastore, desplegado mediante Docker Compose. Su función es conectar la capa transaccional NoSQL (MongoDB) con el sistema de archivos distribuido (HDFS), estructurar los datos mediante tablas externas y procesar consultas analíticas para la detección de señales de *wash trading* y manipulación de mercado.
+
+### Arquitectura de Hive y Metastore
+
+- **Hive Metastore DB:** contenedor PostgreSQL 15 (`hive-metastore-db`) que almacena de manera persistente los metadatos del catálogo (definición de esquemas, tipos de columnas y rutas en HDFS).
+- **Hive Metastore Service:** servicio (`hive-metastore`) que administra el acceso a los metadatos y se conecta al NameNode distribuido (`hdfs://namenode:9000`).
+- **HiveServer2:** motor de servicio (`hive-server2`) que expone el puerto Thrift/JDBC `10000` (e interfaz web en el puerto `10002`) para la ejecución de consultas analíticas vía Beeline o clientes externos.
+- **Red Docker:** `pipeline_net`, compartida de forma externa con el clúster HDFS de Hadoop para la comunicación directa entre componentes.
+- **Persistencia:** volúmenes `hive_metastore_db` y `hive_warehouse` para salvaguardar el catálogo y los datos gestionados.
+
+La configuración del entorno analítico se encuentra en `analytics/docker-compose.hive.yml`.
+
+### Ejecución de la Infraestructura Hive
+
+Desde la raíz del repositorio, una vez iniciado el clúster Hadoop:
+
+```bash
+docker compose -f analytics/docker-compose.hive.yml up -d
+docker compose -f analytics/docker-compose.hive.yml ps
+```
+
+### Integración y Carga de Datos: MongoDB → HDFS
+
+El pipeline de transferencia se automatiza mediante el script `analytics/export_to_hdfs.sh`:
+
+1. **Extracción desde MongoDB:**  
+   Se conecta al router `mongos` (puerto `27017`) autenticado con el usuario de solo lectura `analyst` (principio de mínimo privilegio). Extrae las colecciones `binance.trades` y `binance.book` hacia archivos JSON Lines locales (`trades.json` y `book.json`).
+2. **Transferencia a HDFS:**  
+   Copia los archivos al contenedor del NameNode (`proyecto-hdfs-namenode`) y ejecuta `hdfs dfs -put -f` para cargarlos a sus rutas correspondientes:
+   - `/proyecto/trades/`
+   - `/proyecto/book/`
+
+Para ejecutar el proceso completo de exportación e ingesta a HDFS:
+
+```bash
+./analytics/export_to_hdfs.sh
+```
+
+### Tablas en Hive y Modelado Analítico
+
+El procesamiento analítico se organiza en dos scripts SQL dentro de `analytics/`:
+
+#### 1. Tablas RAW Externas (`analytics/01_create_raw_tables.sql`)
+Crea la base de datos `binance_analytics` y define tablas externas para no duplicar almacenamiento físico, permitiendo a Hive consultar los archivos JSON crudos directamente desde HDFS:
+- `raw_trades`: mapea a `/proyecto/trades`, cargando cada línea como `raw_json STRING` con `STORED AS TEXTFILE`.
+- `raw_book`: mapea a `/proyecto/book`, estructurada idénticamente para los eventos de libro de órdenes.
+
+#### 2. Limpieza y Detección de Anomalías (`analytics/02_clean_and_transform.sql`)
+- **`clean_trades`:** extrae campos JSON mediante `get_json_object`, castea `p` (precio) y `q` (cantidad) a `DECIMAL(38, 18)` para preservar la precisión monetaria de Binance, y elimina trades duplicados mediante funciones de ventana:
+  ```sql
+  ROW_NUMBER() OVER (
+    PARTITION BY symbol, agg_trade_id
+    ORDER BY COALESCE(event_time_ms, trade_time_ms) ASC
+  ) AS rn
+  ```
+- **`clean_book`:** extrae niveles de oferta/demanda y calcula en tiempo real el diferencial de mercado (`spread = best_ask - best_bid`), aplicando filtros de integridad (`best_bid > 0` y `best_ask >= best_bid`).
+- **`features_1min`:** agrupa el flujo de trades en ventanas temporales de un minuto por par, calculando métricas clave de microestructura:
+  - `trade_count`: volumen de operaciones por minuto.
+  - `avg_price` y `volume_qty`: precio promedio y volumen transaccionado en la ventana.
+  - `pct_aggressive_buyers`: porcentaje de órdenes donde el comprador tomó liquidez pasiva (`is_buyer_maker = false`).
+  - `pct_repeated_size`: porcentaje de operaciones ejecutadas con volúmenes idénticos dentro del mismo minuto (`qty_repeat_cnt > 1`), síntoma característico de bots de *wash trading*.
+  - `anomaly_score`: índice de alerta compuesto que evalúa la presencia concurrente de alta actividad, concentración de tamaños idénticos y sesgos anómalos de ejecución.
+
+### Verificación y Consultas
+
+Para validar la creación de tablas, la correcta lectura de los datos desde HDFS y consultar los resultados analíticos, se incluye el script de verificación automatizada:
+
+```bash
+./analytics/verify_hive.sh
+```
+
+El script ejecuta consultas de conteo, inspección de registros crudos y cálculo de `features_1min` a través del cliente Beeline contra HiveServer2.
+
+También es posible abrir una sesión interactiva en Hive ejecutando:
+
+```bash
+docker exec -it hive-server2 beeline -u "jdbc:hive2://localhost:10000/binance_analytics" -n hive -p hive
+```
+
+Para detalles técnicos adicionales y especificaciones de las consultas, consultar [`analytics/README.md`](analytics/README.md).
+
