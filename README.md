@@ -697,3 +697,59 @@ Para ejecutar el consumidor, una vez inicializada la infraestructura y configura
 ```powershell
 py ingestion/consumer.py
 ```
+## Hadoop/HDFS — Almacenamiento distribuido
+
+La capa de almacenamiento distribuido utiliza Apache Hadoop 3.4.3 con HDFS, desplegado mediante Docker Compose. Su propósito es almacenar las exportaciones de operaciones (`trades`) y cotizaciones (`book`) provenientes de MongoDB, para su posterior análisis con Hive.
+
+### Arquitectura de HDFS
+
+- **NameNode:** administra el sistema de archivos distribuido y sus metadatos.
+- **Dos DataNodes:** almacenan los bloques de datos.
+- **Factor de replicación:** 2, para mantener dos copias de cada bloque.
+- **Red Docker:** `pipeline_net`, compartida con los componentes de análisis.
+- **Persistencia:** volúmenes Docker para conservar los datos entre reinicios.
+
+La configuración se encuentra en `hadoop/docker-compose.yml`, `hadoop/config/core-site.xml` y `hadoop/config/hdfs-site.xml`.
+
+### Ejecución
+
+Desde la raíz del repositorio:
+
+```bash
+docker compose -f hadoop/docker-compose.yml up -d
+docker compose -f hadoop/docker-compose.yml ps
+```
+
+Interfaz web del NameNode: http://localhost:9870
+
+### Directorios HDFS
+
+```text
+/proyecto/trades
+/proyecto/book
+```
+
+Se pueden consultar con:
+
+```bash
+docker exec proyecto-hdfs-namenode hdfs dfs -ls /proyecto
+```
+
+### Pruebas realizadas
+
+Se verificó que el NameNode y ambos DataNodes estuvieran activos, que HDFS permitiera crear directorios, escribir, leer y eliminar archivos y que el chequeo `hdfs fsck` reportara estado `HEALTHY` con factor de replicación 2. También se comprobó la resolución DNS del servicio `namenode` desde la red Docker `pipeline_net`.
+
+### Integración con MongoDB y Hive
+
+El flujo previsto es:
+
+```text
+MongoDB (binance.trades / binance.book)
+    → mongoexport (JSON Lines)
+    → HDFS (/proyecto/trades / /proyecto/book)
+    → Hive (tablas externas y consultas analíticas)
+```
+
+La infraestructura HDFS y las pruebas de almacenamiento están completadas. La exportación de datos reales desde MongoDB y la validación integral con Hive están pendientes de la integración con los demás componentes del equipo.
+
+Para instrucciones y detalles adicionales, consultar [`hadoop/README.md`](hadoop/README.md).

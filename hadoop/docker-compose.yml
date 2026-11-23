@@ -1,0 +1,78 @@
+﻿services:
+  namenode:
+    image: apache/hadoop:3.4.3
+    container_name: proyecto-hdfs-namenode
+    hostname: namenode
+    command:
+      - bash
+      - -c
+      - |
+        cp /project-config/*.xml /opt/hadoop/etc/hadoop/
+        sudo mkdir -p /opt/hadoop/dfs/name
+        sudo chown -R 1000:100 /opt/hadoop/dfs/name
+        if [ ! -d /opt/hadoop/dfs/name/current ]; then
+          hdfs namenode -format -nonInteractive
+        fi
+        exec hdfs namenode
+    ports:
+      - "127.0.0.1:9870:9870"
+    volumes:
+      - ./config:/project-config:ro
+      - proyecto_namenode_data:/opt/hadoop/dfs/name
+    networks:
+      pipeline_net:
+        aliases:
+          - namenode
+    restart: unless-stopped
+
+  datanode-1:
+    image: apache/hadoop:3.4.3
+    container_name: proyecto-hdfs-datanode-1
+    hostname: proyecto-datanode-1
+    command:
+      - bash
+      - -c
+      - |
+        cp /project-config/*.xml /opt/hadoop/etc/hadoop/
+        sudo mkdir -p /opt/hadoop/dfs/data
+        sudo chown -R 1000:100 /opt/hadoop/dfs/data
+        exec hdfs datanode
+    volumes:
+      - ./config:/project-config:ro
+      - proyecto_datanode1_data:/opt/hadoop/dfs/data
+    depends_on:
+      - namenode
+    networks:
+      - pipeline_net
+    restart: unless-stopped
+
+  datanode-2:
+    image: apache/hadoop:3.4.3
+    container_name: proyecto-hdfs-datanode-2
+    hostname: proyecto-datanode-2
+    command:
+      - bash
+      - -c
+      - |
+        cp /project-config/*.xml /opt/hadoop/etc/hadoop/
+        sudo mkdir -p /opt/hadoop/dfs/data
+        sudo chown -R 1000:100 /opt/hadoop/dfs/data
+        exec hdfs datanode
+    volumes:
+      - ./config:/project-config:ro
+      - proyecto_datanode2_data:/opt/hadoop/dfs/data
+    depends_on:
+      - namenode
+    networks:
+      - pipeline_net
+    restart: unless-stopped
+
+networks:
+  pipeline_net:
+    name: pipeline_net
+    driver: bridge
+
+volumes:
+  proyecto_namenode_data:
+  proyecto_datanode1_data:
+  proyecto_datanode2_data:
