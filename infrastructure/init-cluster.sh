@@ -47,16 +47,12 @@ $ADMIN --eval "
 sh.addShard('shard1RS/s1a:27017,s1b:27017,s1c:27017');
 sh.addShard('shard2RS/s2a:27017,s2b:27017,s2c:27017');
 sh.enableSharding('binance');
-sh.shardCollection("binance.trades", { s: 1, a: 1 });
+// unique=true: the shard key index {s, a} is created as UNIQUE,
+// so the same trade (same symbol + aggregate trade id) can never be stored twice
+sh.shardCollection('binance.trades', { s: 1, a: 1 }, true);
 sh.shardCollection('binance.book', {s: 1, ingested_at: 1});
 
 const binance = db.getSiblingDB('binance');
-
-// Índice único para evitar trades duplicados
-binance.trades.createIndex(
-    { s: 1, a: 1 },
-    { unique: true }
-);
 
 // Índice para consultar los trades más recientes
 binance.trades.createIndex(

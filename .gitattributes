@@ -1,0 +1,6 @@
+# Force Unix line endings (LF) so scripts work on Windows/WSL too
+*.sh   text eol=lf
+*.py   text eol=lf
+*.yml  text eol=lf
+*.sql  text eol=lf
+.env*  text eol=lf
