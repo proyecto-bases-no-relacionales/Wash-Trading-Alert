@@ -18,6 +18,7 @@ fi
 
 ANALYST_USER=${ANALYST_USER:-analyst}
 ANALYST_PASS=${ANALYST_PASS:-change_me_analyst}
+NAMENODE_CONTAINER=${NAMENODE_CONTAINER:-proyecto-hdfs-namenode}
 OUTPUT_DIR="$SCRIPT_DIR/data_export"
 mkdir -p "$OUTPUT_DIR"
 
@@ -52,28 +53,28 @@ echo ""
 echo "=========================================================="
 echo "2/4 Creando directorios destino en HDFS..."
 echo "=========================================================="
-docker exec namenode hdfs dfs -mkdir -p /proyecto/trades /proyecto/book
+docker exec "$NAMENODE_CONTAINER" hdfs dfs -mkdir -p /proyecto/trades /proyecto/book
 
 echo ""
 echo "=========================================================="
-echo "3/4 Transfiriendo archivos al NameNode..."
+echo "3/4 Transfiriendo archivos al NameNode ($NAMENODE_CONTAINER)..."
 echo "=========================================================="
-docker cp "$TRADES_FILE" namenode:/tmp/trades.json
-docker cp "$BOOK_FILE" namenode:/tmp/book.json
+docker cp "$TRADES_FILE" "$NAMENODE_CONTAINER":/tmp/trades.json
+docker cp "$BOOK_FILE" "$NAMENODE_CONTAINER":/tmp/book.json
 
 echo ""
 echo "=========================================================="
 echo "4/4 Cargando archivos a HDFS (/proyecto/trades y /proyecto/book)..."
 echo "=========================================================="
-docker exec namenode hdfs dfs -put -f /tmp/trades.json /proyecto/trades/
-docker exec namenode hdfs dfs -put -f /tmp/book.json /proyecto/book/
+docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/trades.json /proyecto/trades/
+docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/book.json /proyecto/book/
 
 # Limpieza temporal en el NameNode
-docker exec namenode rm -f /tmp/trades.json /tmp/book.json
+docker exec "$NAMENODE_CONTAINER" rm -f /tmp/trades.json /tmp/book.json
 
 echo ""
 echo "Listando contenido en HDFS:"
-docker exec namenode hdfs dfs -ls /proyecto/trades /proyecto/book
+docker exec "$NAMENODE_CONTAINER" hdfs dfs -ls /proyecto/trades /proyecto/book
 
 echo ""
 echo "¡Carga a HDFS finalizada con éxito!"
