@@ -201,7 +201,7 @@ flowchart LR
 
 - **Binance → Consumidor:** recibe los eventos en tiempo real por WebSocket.
 - **Consumidor → mongos:** cada evento se inserta con `w: "majority"`, por lo que solo se confirma cuando la mayoría de las réplicas del shard lo tienen.
-- **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, T}` para `trades`, `{s, ingested_at}` para `book`).
+- **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, a}` para `trades`, `{s, ingested_at}` para `book`).
 - **Shards:** cada shard es un replica set de 3 nodos; si cae el primario, se elige uno nuevo automáticamente.
 - **Hadoop + Hive:** los datos se exportan a HDFS y se procesan con jobs de Hive para limpieza, enriquecimiento y transformación.
 ura
@@ -211,20 +211,33 @@ ura
 
 Seleccionamos MongoDB como base de datos de ingesta por tres razones:
 
-Formato nativo: Binance emite sus eventos en JSON y MongoDB los almacena como documentos BSON sin necesidad de transformarlos antes de insertarlos.
-Escritura rápida: el stream combinado produce decenas a cientos de eventos por segundo; MongoDB está optimizado para inserciones de alto volumen.
-Distribución integrada: ofrece replicación (replica sets) y particionamiento horizontal (sharding) de forma nativa, lo que permite cumplir con los requisitos de alta disponibilidad y escalabilidad.
-Topología del clúster
+- **Formato nativo:** Binance emite sus eventos en JSON y MongoDB los almacena como documentos BSON sin necesidad de transformarlos antes de insertarlos.
+- **Escritura rápida:** el stream combinado produce decenas a cientos de eventos por segundo; MongoDB está optimizado para inserciones de alto volumen.
+- **Distribución integrada:** ofrece replicación (replica sets) y particionamiento horizontal (sharding) de forma nativa, lo que permite cumplir con los requisitos de alta disponibilidad y escalabilidad.
+
+### Topología del clúster
 
 El clúster se despliega con Docker Compose (infrastructure/docker-compose.yml) y está compuesto por 10 contenedores:
 
-Componente	Contenedores	Función
-Config servers (cfgRS)	cfg1, cfg2, cfg3	Almacenan los metadatos del clúster: qué datos viven en qué shard.
-Shard 1 (shard1RS)	s1a, s1b, s1c	Replica set de 3 nodos (1 primario + 2 secundarios) que almacena una parte de los datos.
-Shard 2 (shard2RS)	s2a, s2b, s2c	Replica set de 3 nodos que almacena la otra parte de los datos.
-Router (mongos)	mongos	Punto de entrada único (localhost:27017). Recibe las operaciones y las dirige al shard correspondiente.
+| Componente | Contenedores | Función |
+| :--- | :--- | :--- |
+| Config servers (`cfgRS`) | `cfg1`, `cfg2`, `cfg3` | Almacenan los metadatos del clúster: qué datos viven en qué shard. |
+| Shard 1 (`shard1RS`) | `s1a`, `s1b`, `s1c` | Replica set de 3 nodos (1 primario + 2 secundarios) que almacena una parte de los datos. |
+| Shard 2 (`shard2RS`) | `s2a`, `s2b`, `s2c` | Replica set de 3 nodos que almacena la otra parte de los datos. |
+| Router (`mongos`) | `mongos` | Punto de entrada único (`localhost:27017`). Recibe las operaciones y las dirige al shard correspondiente. |
 
-La configuración inicial (creación de replica sets, registro de shards, particionamiento de colecciones y creación de usuarios) se automatiza con el script infrastructure/init-cluster.sh.
+La configuración inicial (creación de replica sets, registro de shards, particionamiento de colecciones y creación de usuarios) se automatiza con el script `infrastructure/init-cluster.sh`.
+
+### Colecciones y shard keys
+
+Los eventos se almacenan en la base de datos `binance`, separados por tipo de stream:
+
+| Colección | Stream | Shard key | Justificación |
+| :--- | :--- | :--- | :--- |
+| `trades` | `aggTrade` | `{ s: 1, a: 1 }` (única) | Agrupa los trades por activo. El Aggregate Trade ID (`a`) es único por par y crece con el tiempo, por lo que la clave tiene alta cardinalidad y, al declararse única, impide almacenar el mismo trade dos veces (por ejemplo, tras una reconexión del consumidor). |
+| `book` | `bookTicker` | `{ s: 1, ingested_at: 1 }` | `bookTicker` no incluye marca de tiempo propia, por lo que se usa la hora de recepción (`ingested_at`) que agrega el consumidor. |
+
+Adicionalmente, se crea el índice `{ s: 1, T: -1 }` sobre `trades` para consultar con baja latencia los trades más recientes de cada par.
 
 ### Justificación de Arquitectura (Teorema CAP)
 
