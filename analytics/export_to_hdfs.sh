@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Script de Exportación de MongoDB y Carga a HDFS
+# Fase 6: Hive e integración de datos
+# ==============================================================================
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# 1. Cargar credenciales desde .env
+if [ -f "$ROOT_DIR/.env" ]; then
+  source "$ROOT_DIR/.env"
+else
+  echo "Error: No se encontró el archivo .env en $ROOT_DIR"
+  exit 1
+fi
+
+ANALYST_USER=${ANALYST_USER:-analyst}
+ANALYST_PASS=${ANALYST_PASS:-change_me_analyst}
+OUTPUT_DIR="$SCRIPT_DIR/data_export"
+mkdir -p "$OUTPUT_DIR"
+
+TRADES_FILE="$OUTPUT_DIR/trades.json"
+BOOK_FILE="$OUTPUT_DIR/book.json"
+
+echo "=========================================================="
+echo "1/4 Exportando datos desde MongoDB (usuario: $ANALYST_USER)..."
+echo "=========================================================="
+
+# Intentar usar mongoexport local o vía contenedor temporal con mongo-tools
+if command -v mongoexport >/dev/null 2>&1; then
+  mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
+    --collection=trades --out="$TRADES_FILE"
+  mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
+    --collection=book --out="$BOOK_FILE"
+else
+  echo "mongoexport no encontrado en host local. Usando contenedor docker con mongo-tools..."
+  docker run --rm --network host -v "$OUTPUT_DIR:/out" rtsp/mongotools \
+    mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
+    --collection=trades --out=/out/trades.json
+  docker run --rm --network host -v "$OUTPUT_DIR:/out" rtsp/mongotools \
+    mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
+    --collection=book --out=/out/book.json
+fi
+
+echo "Exportación completada:"
+echo " - Trades: $(wc -l < "$TRADES_FILE" | tr -d ' ') registros exportados."
+echo " - Book:   $(wc -l < "$BOOK_FILE" | tr -d ' ') registros exportados."
+
+echo ""
+echo "=========================================================="
+echo "2/4 Creando directorios destino en HDFS..."
+echo "=========================================================="
+docker exec namenode hdfs dfs -mkdir -p /proyecto/trades /proyecto/book
+
+echo ""
+echo "=========================================================="
+echo "3/4 Transfiriendo archivos al NameNode..."
+echo "=========================================================="
+docker cp "$TRADES_FILE" namenode:/tmp/trades.json
+docker cp "$BOOK_FILE" namenode:/tmp/book.json
+
+echo ""
+echo "=========================================================="
+echo "4/4 Cargando archivos a HDFS (/proyecto/trades y /proyecto/book)..."
+echo "=========================================================="
+docker exec namenode hdfs dfs -put -f /tmp/trades.json /proyecto/trades/
+docker exec namenode hdfs dfs -put -f /tmp/book.json /proyecto/book/
+
+# Limpieza temporal en el NameNode
+docker exec namenode rm -f /tmp/trades.json /tmp/book.json
+
+echo ""
+echo "Listando contenido en HDFS:"
+docker exec namenode hdfs dfs -ls /proyecto/trades /proyecto/book
+
+echo ""
+echo "¡Carga a HDFS finalizada con éxito!"

@@ -5,3 +5,16 @@ infrastructure/mongo-keyfile
 
 pycache/
 
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+
+# Metricas de ingestion
+ingestion/metrics/
+
+# Exportaciones analiticas y temporales
+analytics/data_export/
+analytics/*.json
+*.jsonl
+
+

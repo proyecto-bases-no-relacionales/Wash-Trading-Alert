@@ -22,11 +22,25 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 ## Estructura del Repositorio
 
 ```text
-├── README.md
-├── docs/             # Documentación adicional, diagramas y especificaciones
-├── infrastructure/   # Scripts de despliegue, Docker Compose y configuraciones NoSQL (Etapa 2)
-├── ingestion/        # Consumidor WebSocket y pipeline de ingesta a base de datos (Etapa 3)
-└── analytics/        # Jobs de procesamiento distribuido, Spark y análisis OLAP (Etapa 4 y 5)
+proyecto-final/
+│
+├── README.md                  # Documentación general del proyecto
+├── requirements.txt           # Dependencias de Python
+├── .gitignore                 # Archivos excluidos del control de versiones
+│
+├── docs/                      # Documentación adicional, diagramas y especificaciones
+│
+├── infrastructure/            # Infraestructura distribuida de MongoDB (Etapa 2)
+│   ├── docker-compose.yml     # Configuración de los contenedores
+│   └── init-cluster.sh        # Inicialización de replica sets y sharding
+│
+├── ingestion/                 # Capa de ingesta de datos (Etapa 3)
+│   └── consumer.py            # WebSocket, batches, reconexión y métricas
+│   ├── prueba_continuidad.ps1 
+│   └── prueba_failover.ps1
+│
+└── analytics/                 # Procesamiento y análisis (Etapas 4 y 5)
+                               # Hadoop, HDFS, Hive y consultas analíticas
 ```
 
 ## Resumen del Stream de Datos
@@ -47,7 +61,7 @@ Existen varias señales que permiten identificar patrones anómalos que generalm
 - **Caudal Mínimo ($\ge 1$ evento/segundo):** Al consumir pares de alta liquidez en modo multiplexado, el flujo promedio supera decenas a cientos de eventos por segundo, cumpliendo el umbral mínimo exigido.
 - **Atributos por Evento ($\ge 10$ atributos):** Combinando ambos streams se obtienen 14 atributos con valor analítico (excluyendo e, constante, y M, reservado por Binance), superando el mínimo de 10.
 
-## Origen y Autoría
+### Origen y Autoría
 
 - **Entidad Responsable:** Binance Holdings Ltd. (plataforma global de intercambio de criptoactivos Binance.com).
 - **Mecanismo de Recolección y Generación:**  
@@ -55,7 +69,7 @@ Existen varias señales que permiten identificar patrones anómalos que generalm
 - **Transmisión y Acceso Público:**  
   Una vez ejecutadas y consolidadas las transacciones individuales generadas por una misma orden tomadora (*taker*), el sistema serializa el evento y lo emite en tiempo real a través de WebSockets sobre TCP/TLS. Binance expone este flujo de forma pública, abierta y gratuita, permitiendo la ingesta continua de datos de mercado sin requerir llaves de autenticación (API Keys) para la escucha de eventos.
 
-## Diccionario de Datos
+### Diccionario de Datos
 
 El stream de transacciones agregadas (`aggTrade`) emite eventos en formato JSON con la siguiente estructura oficial:
 
@@ -115,7 +129,7 @@ Y los atributos de bookTicker:
 | `a` | Best Ask Price | String (Float) | Mejor precio de venta vigente en el libro de órdenes, es decir, el precio más bajo al que algún participante está dispuesto a vender (transmitido en texto para preservar precisión decimal). *Nota: no confundir con el atributo `a` (Aggregate Trade ID) del stream aggTrade.* |
 | `A` | Best Ask Quantity | String (Float) | Cantidad del activo base disponible al mejor precio de venta (transmitido en texto para preservar precisión decimal). |
 
-## Clasificación de Variables
+### Clasificación de Variables
 
 Los atributos de ambos streams se clasifican según la naturaleza de los datos que representan:
 
@@ -134,15 +148,15 @@ Los atributos `E` y `T` son timestamps Unix expresados en milisegundos, lo cual 
 
 Ninguno de los streams contiene texto no estructurado, ya que todos sus atributos tienen un formato definido optimizado para baja latencia. Para las etapas analíticas y de enriquecimiento (Etapa 4), se contempla cruzar estos eventos con datasets estáticos de metadatos de tokens (capitalización de mercado, red y categoría de proyecto).
 
-## Consideraciones Éticas
+### Consideraciones Éticas
 
-### Datos sensibles
+#### Datos sensibles
 
 Los streams aggTrade y bookTicker no contienen datos personales ni información de identificación personal (PII). Ninguno de sus atributos identifica a una persona, cuenta o billetera: los campos `a`, `f` y `l` identifican operaciones internas del exchange y el campo `m` únicamente refleja la microestructura de la orden (maker vs. taker). Los datos provienen de un canal público de Binance que no requiere autenticación, por lo que no se accede a información privada ni financiera de usuarios específicos.
 
 El único riesgo teórico radicaría en cruzar este flujo con datos externos desanonimizados; por ello, el enriquecimiento se limitará exclusivamente a datasets públicos de metadatos de tokens y pares de trading (por ejemplo, el endpoint público `exchangeInfo` de Binance y metadatos de capitalización de mercado), libres de PII. Asimismo, el acceso a los datos almacenados en la infraestructura no relacional estará regulado mediante control de accesos basado en roles (RBAC).
 
-### Sesgos
+#### Sesgos
 
 - **Selección de Instrumentos:** Se capturarán únicamente los pares `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT` y `XRPUSDT`, todos de alta liquidez. Por lo tanto, los patrones identificados reflejan el comportamiento de criptoactivos consolidados y no generalizan hacia activos de baja capitalización o baja liquidez.
 - **Sesgo Temporal:** La ventana de recolección capturará un periodo acotado de tiempo continuo, por lo que las conclusiones reflejarán las condiciones de volatilidad de ese régimen de mercado específico y no el comportamiento secular histórico.
@@ -150,11 +164,536 @@ El único riesgo teórico radicaría en cruzar este flujo con datos externos des
 - **Pérdida de Paquetes en Red:** Fluctuaciones o desconexiones en la conexión WebSocket pueden generar lagunas transaccionales. Se utilizará el identificador secuencial `a` para auditoría e identificación de huecos temporales, junto con mecanismos de reconexión automática.
 - **Detección Probabilística:** El stream no incluye identificadores de cuentas, por lo que no es posible confirmar que dos operaciones provienen del mismo actor. La detección es estadística: una ventana marcada como anómala representa una sospecha, no una prueba de manipulación.
 
-### Dilemas Éticos
+#### Dilemas Éticos
 
 El proyecto se desarrolla con propósitos estrictamente académicos y analíticos. Sus resultados, indicadores de calidad de volumen y visualizaciones no constituyen en ningún momento asesoramiento financiero ni recomendaciones de inversión. El sistema opera como un pipeline de monitoreo pasivo; no ejecuta operaciones, no genera órdenes automáticas ni interactúa con capital real, mitigando riesgos de *front-running* o manipulación de mercado. Adicionalmente, el consumidor de datos se mantendrá dentro de los límites de tasa de consumo (*rate limits*) y buenas prácticas del protocolo WebSocket de Binance para no generar sobrecargas en la infraestructura del proveedor.
 Las anomalías detectadas no constituyen una acusación hacia ningún participante del mercado, y los resultados no deben presentarse como evidencia de fraude.
 
-### Conclusión primera entrega
+#### Conclusión primera entrega
 
 El riesgo ético en materia de privacidad y manejo de datos sensibles es mínimo debido a la naturaleza pública, agregada y anónima del stream de transacciones de mercado. Los principales aspectos de responsabilidad radican en la interpretación rigurosa de los sesgos de liquidez, la preservación de la integridad técnica del pipeline frente a posibles desconexiones y el uso puramente investigativo de los hallazgos analíticos.
+
+## Arquitectura del sistema
+
+```mermaid
+flowchart LR
+    B["Binance WebSocket<br/>aggTrade + bookTicker<br/>(5 pares)"] --> C["Consumidor Python<br/>ingestion/consumer.py"]
+    C -->|"inserts<br/>w: majority"| M["mongos<br/>(router)"]
+
+    subgraph MONGO["Capa de ingesta: MongoDB sharded cluster"]
+        M --> CFG["Config servers<br/>cfgRS (3 nodos)"]
+        M --> S1["Shard 1<br/>shard1RS<br/>(primario + 2 secundarios)"]
+        M --> S2["Shard 2<br/>shard2RS<br/>(primario + 2 secundarios)"]
+    end
+
+    S1 --> E["Exportación<br/>(mongoexport)"]
+    S2 --> E
+
+    subgraph OLAP["Capa analítica: Hadoop + Hive"]
+        E --> H["HDFS<br/>raw_trades, raw_book"]
+        H --> CL["Limpieza<br/>clean_trades, clean_book"]
+        CL --> EN["Enriquecimiento<br/>+ datasets estáticos"]
+        EN --> F["Transformación<br/>features_1min + anomaly_score"]
+    end
+
+    F --> R["Consultas analíticas<br/>y hallazgos"]
+```
+
+- **Binance → Consumidor:** recibe los eventos en tiempo real por WebSocket.
+- **Consumidor → mongos:** cada evento se inserta con `w: "majority"`, por lo que solo se confirma cuando la mayoría de las réplicas del shard lo tienen.
+- **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, T}` para `trades`, `{s, ingested_at}` para `book`).
+- **Shards:** cada shard es un replica set de 3 nodos; si cae el primario, se elige uno nuevo automáticamente.
+- **Hadoop + Hive:** los datos se exportan a HDFS y se procesan con jobs de Hive para limpieza, enriquecimiento y transformación.
+ura
+[architecture.md](https://github.com/user-attachments/files/35281298/architecture.md)
+
+### ¿Por qué MongoDB?
+
+Seleccionamos MongoDB como base de datos de ingesta por tres razones:
+
+Formato nativo: Binance emite sus eventos en JSON y MongoDB los almacena como documentos BSON sin necesidad de transformarlos antes de insertarlos.
+Escritura rápida: el stream combinado produce decenas a cientos de eventos por segundo; MongoDB está optimizado para inserciones de alto volumen.
+Distribución integrada: ofrece replicación (replica sets) y particionamiento horizontal (sharding) de forma nativa, lo que permite cumplir con los requisitos de alta disponibilidad y escalabilidad.
+Topología del clúster
+
+El clúster se despliega con Docker Compose (infrastructure/docker-compose.yml) y está compuesto por 10 contenedores:
+
+Componente	Contenedores	Función
+Config servers (cfgRS)	cfg1, cfg2, cfg3	Almacenan los metadatos del clúster: qué datos viven en qué shard.
+Shard 1 (shard1RS)	s1a, s1b, s1c	Replica set de 3 nodos (1 primario + 2 secundarios) que almacena una parte de los datos.
+Shard 2 (shard2RS)	s2a, s2b, s2c	Replica set de 3 nodos que almacena la otra parte de los datos.
+Router (mongos)	mongos	Punto de entrada único (localhost:27017). Recibe las operaciones y las dirige al shard correspondiente.
+
+La configuración inicial (creación de replica sets, registro de shards, particionamiento de colecciones y creación de usuarios) se automatiza con el script infrastructure/init-cluster.sh.
+
+### Justificación de Arquitectura (Teorema CAP)
+
+En un sistema distribuido, ante una partición de red solo es posible garantizar dos de tres propiedades: Consistencia (C), Disponibilidad (A) y Tolerancia a particiones (P). La tolerancia a particiones es obligatoria en cualquier sistema distribuido, por lo que la decisión real es entre consistencia y disponibilidad.
+
+Nuestra arquitectura prioriza CP (Consistencia + Tolerancia a particiones).
+
+Comportamiento: en MongoDB, cada replica set tiene un único nodo primario que acepta escrituras. Si el primario cae o queda aislado, el replica set deja de aceptar escrituras durante unos segundos mientras los nodos restantes eligen un nuevo primario. Durante ese intervalo el sistema sacrifica disponibilidad, pero nunca acepta escrituras contradictorias.
+Justificación: el objetivo del proyecto es medir la calidad del volumen negociado y detectar patrones anómalos. Si el sistema aceptara trades duplicados, perdidos o en conflicto, el propio análisis quedaría contaminado: un trade duplicado podría parecer exactamente el tipo de actividad artificial que buscamos detectar. Por ello, la integridad de los datos es más importante que la disponibilidad absoluta.
+Costo aceptado: durante una elección de primario (unos segundos), las escrituras se pausan. Este riesgo se mitiga con w: "majority" y con mecanismos de reconexión en el consumidor, y los huecos pueden auditarse con los identificadores secuenciales a (aggTrade) y u (bookTicker).
+
+### Control de Accesos
+
+El acceso al clúster está restringido en dos niveles:
+
+1. Autenticación interna entre nodos. Todos los nodos del clúster comparten un keyfile (infrastructure/mongo-keyfile) que funciona como contraseña interna. Un nodo que no tenga este archivo no puede unirse al clúster.
+
+2. Autenticación de usuarios con control de accesos basado en roles (RBAC). Ningún cliente puede leer ni escribir sin usuario y contraseña. Se definieron tres usuarios siguiendo el principio de mínimo privilegio:
+
+| Usuario | Rol | Permisos | Uso |
+| :--- | :--- | :--- | :--- |
+| `admin` | `root` | Control total del clúster | Configuración y mantenimiento. |
+| `ingestor` | `insertOnly` (rol personalizado) | Solo insertar en la base `binance` | Utilizado por el consumidor. No puede leer, modificar ni borrar datos. |
+| `analyst` | `read` sobre `binance` | Solo lectura | Utilizado para consultas y exportación hacia la capa analítica. No puede modificar datos. |
+
+Separar los permisos de esta forma limita el daño ante un error o una credencial filtrada: si se compromete la contraseña del consumidor, no es posible leer ni borrar la información almacenada.
+
+Las contraseñas se almacenan en un archivo `.env` y el keyfile se genera localmente; ambos están incluidos en `.gitignore` y nunca se suben al repositorio.
+
+## Consumidor de Datos
+
+### Exploración inicial del stream
+
+Antes de construir el pipeline, el script `ingestion/explore_stream.py` se conecta al stream combinado durante 60 segundos y mide el caudal de eventos. Resultado obtenido: **[N] eventos en 60 segundos ([X] eventos/segundo)**, lo que confirma el cumplimiento del mínimo de 1 evento por segundo.
+
+### Consumidor
+
+El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
+
+1. Se conecta por WebSocket al endpoint multiplexado de Binance (aggTrade + bookTicker para los 5 pares).
+2. Identifica el tipo de cada mensaje mediante el campo `stream` (por ejemplo, `btcusdt@aggTrade` o `btcusdt@bookTicker`).
+3. Agrega a cada evento el campo `ingested_at` con la hora de recepción en UTC.
+4. Inserta los eventos de `aggTrade` en la colección `trades` y los de `bookTicker` en la colección `book`, autenticándose como el usuario `ingestor` a través del router `mongos`.
+## Cómo Ejecutar el Proyecto
+
+**Requisitos:** Docker Desktop, Python 3.11+ y Git.
+
+1. Clonar el repositorio:
+   ```bash
+   git clone https://github.com/<organizacion>/proyecto-final.git
+   cd proyecto-final
+   ```
+2. Instalar las dependencias de Python:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. Crear el archivo de contraseñas y editarlo:
+   ```bash
+   cp .env.example .env
+   ```
+4. Generar el keyfile del clúster:
+   ```bash
+   openssl rand -base64 756 > infrastructure/mongo-keyfile
+   ```
+5. Levantar e inicializar el clúster (solo la primera vez):
+   ```bash
+   cd infrastructure
+   docker compose up -d
+   chmod +x init-cluster.sh test-access.sh
+   ./init-cluster.sh
+   cd ..
+   ```
+6. Iniciar la ingesta:
+   ```bash
+   python ingestion/consumer.py
+   ```
+7. (Opcional) Verificar el control de accesos:
+   ```bash
+   cd infrastructure && ./test-access.sh
+   ```
+
+Para detener el clúster: `docker compose down` (los datos se conservan). Para borrarlo por completo: `docker compose down -v`.
+
+## Optimización y validación de la capa de ingesta
+
+### Reconexión automática del WebSocket
+
+Se implementó un mecanismo de reconexión automática en `ingestion/consumer.py` para gestionar posibles interrupciones de la conexión con Binance.
+
+El consumidor utiliza un esquema de *exponential backoff*, comenzando con un tiempo de espera de 5 segundos entre intentos de reconexión y aumentando progresivamente hasta un máximo de 60 segundos.
+
+**Fragmento del código implementado:**
+
+```python
+retry_delay = 5
+
+# Dentro del ciclo de conexión
+async with websockets.connect(
+    URL,
+    ping_interval=20,
+    ping_timeout=20
+) as ws:
+    print("Connected to Binance. Saving batches...")
+    retry_delay = 5
+
+# Manejo de desconexiones
+except (
+    websockets.exceptions.ConnectionClosed,
+    OSError,
+    TimeoutError
+) as e:
+
+    disconnects += 1
+    print(f"WebSocket disconnected: {e}")
+
+    if buffers["trades"] or buffers["book"]:
+        await flush_buffers()
+
+    write_metrics()
+    last_metrics = time.monotonic()
+
+    print(f"Reconnecting in {retry_delay} seconds...")
+
+    await asyncio.sleep(retry_delay)
+    retry_delay = min(retry_delay * 2, 60)
+```
+
+Este mecanismo evita que el programa termine inmediatamente ante una desconexión de red y permite restablecer la recepción de eventos sin intervención manual.
+
+Antes de intentar reconectarse, el consumidor procura guardar los documentos que permanecen en los buffers. Sin embargo, una interrupción del WebSocket puede ocasionar que se omitan eventos emitidos mientras la conexión estuvo inactiva, por lo que la reconexión automática no garantiza por sí sola la recuperación de todos los mensajes.
+
+### Optimización de escrituras mediante batches
+
+Se implementó un sistema de inserción por lotes (*batch insertion*) para reducir el número de operaciones individuales realizadas contra MongoDB.
+
+Los eventos recibidos se clasifican en dos buffers independientes, correspondientes a las colecciones `trades` y `book`.
+
+Se establecieron dos condiciones para ejecutar una inserción:
+
+- Acumular 100 documentos en cualquiera de los buffers.
+- Alcanzar un intervalo de 1 segundo desde el último vaciado.
+
+**Fragmentos del código implementado:**
+
+```python
+BATCH_SIZE = 100
+FLUSH_INTERVAL = 1.0
+
+buffers = {
+    "trades": [],
+    "book": []
+}
+```
+
+```python
+should_flush = (
+    len(buffers["trades"]) >= BATCH_SIZE
+    or len(buffers["book"]) >= BATCH_SIZE
+    or time.monotonic() - last_flush
+    >= FLUSH_INTERVAL
+)
+
+if should_flush:
+    await flush_buffers()
+```
+
+La inserción de los documentos se realiza utilizando `insert_many()` con la opción `ordered=False`:
+
+```python
+result = collection.insert_many(
+    documents,
+    ordered=False
+)
+```
+
+La combinación de ambos criterios permite procesar rápidamente los periodos de alta actividad, mientras que el límite temporal evita mantener los documentos esperando indefinidamente durante periodos de menor actividad.
+
+Las inserciones se realizan utilizando `insert_many()` con `ordered=False`, permitiendo que MongoDB continúe procesando los documentos válidos de un lote cuando encuentra errores individuales por duplicidad.
+
+### Prevención de duplicados e índices únicos
+
+Para proteger la integridad de los datos se creó un índice único compuesto en la colección `trades`, utilizando los campos `s` y `a`.
+
+El campo `s` representa el símbolo de la criptomoneda, mientras que `a` corresponde al identificador de la operación agregada de Binance.
+
+La combinación de ambos campos permite identificar de forma única una operación dentro de su mercado correspondiente.
+
+**Índice creado en MongoDB:**
+
+```javascript
+db.getSiblingDB("binance").trades.createIndex(
+    { s: 1, a: 1 },
+    { unique: true }
+)
+```
+
+Se comprobó su funcionamiento mediante una inserción de prueba: MongoDB aceptó el primer documento y rechazó un segundo documento con la misma combinación de valores, generando el error `E11000 duplicate key`.
+
+Adicionalmente, el consumidor incorpora manejo de este error para contabilizar los duplicados rechazados sin interrumpir innecesariamente la inserción de otros documentos válidos.
+
+**Fragmento del código implementado:**
+
+```python
+except BulkWriteError as e:
+    details = e.details or {}
+    errors = details.get("writeErrors", [])
+    write_concern_errors = details.get("writeConcernErrors", [])
+
+    if (
+        write_concern_errors
+        or not errors
+        or any(error.get("code") != 11000 for error in errors)
+    ):
+        raise
+
+    inserted = details.get("nInserted", 0)
+    duplicates = len(errors)
+
+    return inserted, duplicates
+```
+
+Este mecanismo permite distinguir los documentos insertados correctamente de aquellos rechazados por duplicidad, evitando que los registros repetidos alteren los análisis posteriores.
+
+### Optimización de consultas puntuales
+
+Para mejorar el rendimiento de las consultas sobre los eventos almacenados, se creó un índice compuesto en la colección `trades`:
+
+```javascript
+db.getSiblingDB("binance").trades.createIndex(
+    { s: 1, T: -1 }
+)
+```
+
+Este índice permite recuperar eficientemente las operaciones más recientes de una criptomoneda, utilizando el símbolo y la marca temporal de la operación.
+
+Se evaluó su funcionamiento mediante la siguiente consulta:
+
+```javascript
+db.getSiblingDB("binance").trades.find(
+    { s: "BTCUSDT" }
+)
+.sort({ T: -1 })
+.limit(1)
+.explain("executionStats")
+```
+
+Los resultados fueron:
+
+| Indicador | Resultado |
+|---|---|
+| Índice utilizado | `s_1_T_-1` |
+| Tipo de acceso | `IXSCAN` |
+| Claves examinadas | 1 |
+| Documentos examinados | 1 |
+| Documentos devueltos | 1 |
+
+La utilización de `IXSCAN` confirmó que MongoDB pudo localizar el documento mediante el índice, sin recorrer toda la colección.
+
+Esta optimización contribuye a que MongoDB funcione como fuente de verdad operativa, permitiendo realizar consultas puntuales eficientes sobre los datos almacenados.
+
+### Confirmación de escrituras y manejo de errores
+
+Para mejorar la confiabilidad del almacenamiento se configuró MongoDB con `writeConcern: majority`.
+
+**Fragmento del código implementado:**
+
+```python
+client = MongoClient(MONGO_URI, w="majority")
+db = client["binance"]
+
+trades = db["trades"]
+book = db["book"]
+```
+
+Esta configuración solicita que las escrituras sean confirmadas por una mayoría de los miembros con datos del replica set correspondiente antes de considerarlas exitosas.
+
+En la infraestructura utilizada, cada shard cuenta con tres nodos, lo que permite mantener una mayoría de dos miembros ante la caída de un nodo individual.
+
+Asimismo, el consumidor incorpora manejo de errores para evitar descartar silenciosamente los documentos pendientes cuando una operación de escritura falla.
+
+```python
+except PyMongoError as e:
+    print(f"MongoDB error in {name}: {e}")
+    print("Pending batch was not cleared.")
+    raise
+```
+
+Estas medidas reducen el riesgo de pérdida de escrituras confirmadas y permiten identificar errores durante la ingesta, aunque no garantizan la recuperación ante cualquier tipo de fallo.
+
+### Registro automático de métricas
+
+Se incorporó un sistema de monitoreo que genera automáticamente archivos CSV durante cada ejecución del consumidor.
+
+Las métricas se registran aproximadamente cada 10 segundos e incluyen los mensajes recibidos, documentos guardados, duplicados, documentos pendientes y desconexiones del WebSocket.
+
+**Fragmento del código implementado:**
+
+```python
+METRICS_INTERVAL = 10.0
+
+METRICS_DIR = Path(__file__).resolve().parent / "metrics"
+METRICS_DIR.mkdir(parents=True, exist_ok=True)
+
+RUN_ID = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+METRICS_FILE = METRICS_DIR / f"ingestion_metrics_{RUN_ID}.csv"
+```
+
+```python
+def write_metrics():
+    pending = sum(len(batch) for batch in buffers.values())
+
+    with open(
+        METRICS_FILE,
+        "a",
+        newline="",
+        encoding="utf-8"
+    ) as file:
+        writer = csv.writer(file)
+        writer.writerow([
+            datetime.now(timezone.utc).isoformat(),
+            round(time.monotonic() - start_time, 2),
+            received,
+            saved,
+            duplicates,
+            pending,
+            disconnects
+        ])
+```
+
+Los registros contienen los siguientes indicadores:
+
+| Métrica | Descripción |
+|---|---|
+| `timestamp_utc` | Fecha y hora de la medición |
+| `elapsed_seconds` | Tiempo transcurrido desde el inicio |
+| `received` | Total de mensajes recibidos |
+| `saved` | Total de documentos insertados |
+| `duplicates` | Documentos rechazados por duplicidad |
+| `pending` | Documentos pendientes en los buffers |
+| `disconnects` | Desconexiones detectadas del WebSocket |
+
+Estos registros permiten analizar el rendimiento del consumidor, verificar la consistencia de sus contadores y documentar su comportamiento durante pruebas de carga y recuperación ante fallos.
+
+### Prueba de carga
+
+Con el objetivo de evaluar la capacidad de la infraestructura para sostener un flujo continuo de eventos, se realizó una prueba de carga utilizando datos reales de Binance.
+
+Durante la prueba, el consumidor permaneció conectado durante aproximadamente 31 minutos, registrando continuamente los mensajes recibidos y los documentos guardados en MongoDB.
+
+**Resultados de la prueba:**
+
+| Métrica | Resultado |
+|---|---:|
+| Duración | 31.12 minutos |
+| Mensajes recibidos | 833,419 |
+| Documentos guardados | 833,419 |
+| Duplicados | 0 |
+| Documentos pendientes al finalizar | 0 |
+| Desconexiones registradas | 0 |
+| Rendimiento promedio | 446.3 eventos/segundo |
+
+Se verificó que, al finalizar la ejecución, todos los mensajes contabilizados como recibidos también habían sido contabilizados como guardados.
+
+La relación utilizada para verificar la consistencia fue:
+
+**Mensajes recibidos = Documentos guardados + Duplicados + Documentos pendientes**
+
+En esta prueba:
+
+**833,419 = 833,419 + 0 + 0**
+
+Adicionalmente, se revisó la continuidad de los identificadores de operaciones agregadas de Binance para los cinco símbolos, utilizando consultas con funciones de ventana en MongoDB.
+
+**Fragmento de la consulta utilizada:**
+
+```javascript
+{
+    $setWindowFields: {
+        partitionBy: "$s",
+        sortBy: { a: 1 },
+        output: {
+            previousId: {
+                $shift: {
+                    output: "$a",
+                    by: -1
+                }
+            }
+        }
+    }
+}
+```
+
+La consulta permite comparar los identificadores consecutivos de las operaciones agregadas dentro de cada símbolo y detectar posibles discontinuidades.
+
+No se detectaron saltos internos en los identificadores almacenados durante el intervalo analizado.
+
+Estos resultados muestran que, bajo las condiciones evaluadas, la infraestructura sostuvo el volumen de mensajes recibido sin pérdidas detectables en la contabilidad del consumidor ni discontinuidades internas en los identificadores analizados.
+
+No obstante, estas verificaciones no constituyen una garantía absoluta de captura de todos los eventos emitidos por Binance ante cualquier tipo de interrupción.
+
+### Prueba de resiliencia y failover
+
+Para evaluar la alta disponibilidad del sistema se realizó una prueba de *failover* sobre el replica set `shard1RS`.
+
+Inicialmente, el clúster presentaba la siguiente configuración:
+
+| Nodo | Estado inicial |
+|---|---|
+| `s1a` | PRIMARY |
+| `s1b` | SECONDARY |
+| `s1c` | SECONDARY |
+
+Mientras el consumidor continuaba recibiendo e insertando eventos, se detuvo manualmente el contenedor correspondiente al nodo primario:
+
+```powershell
+docker stop infrastructure-s1a-1
+```
+
+MongoDB detectó la indisponibilidad del nodo y eligió automáticamente a `s1b` como nuevo PRIMARY, mientras que `s1c` permaneció como SECONDARY.
+
+Para verificar el estado del replica set se utilizó:
+
+```powershell
+docker exec infrastructure-s1b-1 mongosh --quiet --eval "rs.status().members.map(m => ({name:m.name, state:m.stateStr}))"
+```
+
+Posteriormente, se reinició el nodo original:
+
+```powershell
+docker start infrastructure-s1a-1
+```
+
+Se verificó que `s1a` se reincorporó correctamente al replica set como SECONDARY.
+
+La configuración final fue:
+
+| Nodo | Estado final |
+|---|---|
+| `s1a` | SECONDARY |
+| `s1b` | PRIMARY |
+| `s1c` | SECONDARY |
+
+Durante esta prueba se mantuvo activo el consumidor y se registraron las siguientes métricas:
+
+| Métrica | Resultado |
+|---|---:|
+| Duración aproximada | 3 minutos y 31 segundos |
+| Mensajes recibidos | 85,943 |
+| Documentos guardados | 85,940 |
+| Duplicados rechazados | 3 |
+| Documentos pendientes al finalizar | 0 |
+| Desconexiones de Binance | 0 |
+
+La consistencia de los contadores se verificó mediante:
+
+**85,943 = 85,940 + 3 + 0**
+
+Adicionalmente, se analizaron los identificadores de los trades almacenados durante el intervalo de failover y no se detectaron saltos internos.
+
+Los resultados permiten concluir que el replica set recuperó su disponibilidad mediante la elección automática de un nuevo nodo primario y que el consumidor continuó registrando eventos durante la prueba.
+
+Los tres documentos rechazados por duplicidad no representan necesariamente operaciones perdidas, sino inserciones que no se realizaron porque la combinación de identificadores ya existía en la colección.
+
+### Evidencias
+
+El código correspondiente a esta fase de optimización se encuentra disponible en el repositorio del proyecto, principalmente en `ingestion/consumer.py`, que contiene la implementación del consumidor WebSocket, inserción por lotes, reconexión automática, manejo de duplicados y registro de métricas. Además, `ingestion/prueba_continuidad.ps1` ejecuta las consultas para verificar la continuidad de los identificadores de operaciones agregadas de Binance,`ingestion/prueba_failover.ps1` permite reproducir la prueba de tolerancia a fallos mediante la interrupción y recuperación de un nodo del clúster y finalmente, `infrastructure/init-cluster.sh` configura los índices de las colecciones.
+
+Para ejecutar el consumidor, una vez inicializada la infraestructura y configuradas las variables de entorno, se utiliza:
+
+```powershell
+py ingestion/consumer.py
+```
