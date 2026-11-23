@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import websockets
 from dotenv import load_dotenv
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
+from pymongo.errors import BulkWriteError, PyMongoError
 
 load_dotenv()
 
@@ -38,15 +38,38 @@ book = db["book"]
 
 def save_batch(collection, documents):
     if not documents:
-        return 0
+        return 0, 0
 
-    collection.insert_many(documents, ordered=True)
-    return len(documents)
+    try:
+        result = collection.insert_many(
+            documents,
+            ordered=False
+        )
+
+        return len(result.inserted_ids), 0
+
+    except BulkWriteError as e:
+        details = e.details or {}
+        errors = details.get("writeErrors", [])
+        write_concern_errors = details.get("writeConcernErrors", [])
+
+        if (
+            write_concern_errors
+            or not errors
+            or any(error.get("code") != 11000 for error in errors)
+        ):
+            raise
+
+        inserted = details.get("nInserted", 0)
+        duplicates = len(errors)
+
+        return inserted, duplicates
 
 
 async def main():
     saved = 0
     received = 0
+    duplicates = 0
     retry_delay = 5
 
     buffers = {
@@ -57,7 +80,7 @@ async def main():
     last_flush = time.monotonic()
 
     async def flush_buffers():
-        nonlocal saved, last_flush
+        nonlocal saved, duplicates, last_flush
 
         for name, collection in [
             ("trades", trades),
@@ -69,7 +92,7 @@ async def main():
                 continue
 
             try:
-                count = await asyncio.to_thread(
+                count, duplicate_count = await asyncio.to_thread(
                     save_batch,
                     collection,
                     batch
@@ -77,14 +100,17 @@ async def main():
 
             except PyMongoError as e:
                 print(f"MongoDB error in {name}: {e}")
+                print("Stopping to avoid silently losing pending data.")
                 raise
 
             else:
                 saved += count
+                duplicates += duplicate_count
                 buffers[name] = []
 
                 print(
-                    f"Batch saved: {count} {name} events | "
+                    f"Batch: {count} saved, "
+                    f"{duplicate_count} duplicates | "
                     f"Total saved: {saved}"
                 )
 
@@ -157,7 +183,6 @@ async def main():
 
             print(f"WebSocket disconnected: {e}")
 
-            # Save pending messages before reconnecting
             if buffers["trades"] or buffers["book"]:
                 await flush_buffers()
 
@@ -166,7 +191,6 @@ async def main():
             )
 
             await asyncio.sleep(retry_delay)
-
             retry_delay = min(retry_delay * 2, 60)
 
         except asyncio.CancelledError:
@@ -175,7 +199,9 @@ async def main():
 
         finally:
             print(
-                f"Received: {received} | Saved: {saved}"
+                f"Received: {received} | "
+                f"Saved: {saved} | "
+                f"Duplicates: {duplicates}"
             )
 
 
