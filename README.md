@@ -22,11 +22,23 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 ## Estructura del Repositorio
 
 ```text
-├── README.md
-├── docs/             # Documentación adicional, diagramas y especificaciones
-├── infrastructure/   # Scripts de despliegue, Docker Compose y configuraciones NoSQL (Etapa 2)
-├── ingestion/        # Consumidor WebSocket y pipeline de ingesta a base de datos (Etapa 3)
-└── analytics/        # Jobs de procesamiento distribuido, Spark y análisis OLAP (Etapa 4 y 5)
+proyecto-final/
+│
+├── README.md                  # Documentación general del proyecto
+├── requirements.txt           # Dependencias de Python
+├── .gitignore                 # Archivos excluidos del control de versiones
+│
+├── docs/                      # Documentación adicional, diagramas y especificaciones
+│
+├── infrastructure/            # Infraestructura distribuida de MongoDB (Etapa 2)
+│   ├── docker-compose.yml     # Configuración de los contenedores
+│   └── init-cluster.sh        # Inicialización de replica sets y sharding
+│
+├── ingestion/                 # Capa de ingesta de datos (Etapa 3)
+│   └── consumer.py            # WebSocket, batches, reconexión y métricas
+│
+└── analytics/                 # Procesamiento y análisis (Etapas 4 y 5)
+                               # Hadoop, HDFS, Hive y consultas analíticas
 ```
 
 ## Resumen del Stream de Datos
