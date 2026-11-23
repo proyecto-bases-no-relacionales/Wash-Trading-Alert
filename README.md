@@ -173,6 +173,140 @@ Las anomalías detectadas no constituyen una acusación hacia ningún participan
 
 El riesgo ético en materia de privacidad y manejo de datos sensibles es mínimo debido a la naturaleza pública, agregada y anónima del stream de transacciones de mercado. Los principales aspectos de responsabilidad radican en la interpretación rigurosa de los sesgos de liquidez, la preservación de la integridad técnica del pipeline frente a posibles desconexiones y el uso puramente investigativo de los hallazgos analíticos.
 
+## Arquitectura del sistema
+
+```mermaid
+flowchart LR
+    B["Binance WebSocket<br/>aggTrade + bookTicker<br/>(5 pares)"] --> C["Consumidor Python<br/>ingestion/consumer.py"]
+    C -->|"inserts<br/>w: majority"| M["mongos<br/>(router)"]
+
+    subgraph MONGO["Capa de ingesta: MongoDB sharded cluster"]
+        M --> CFG["Config servers<br/>cfgRS (3 nodos)"]
+        M --> S1["Shard 1<br/>shard1RS<br/>(primario + 2 secundarios)"]
+        M --> S2["Shard 2<br/>shard2RS<br/>(primario + 2 secundarios)"]
+    end
+
+    S1 --> E["Exportación<br/>(mongoexport)"]
+    S2 --> E
+
+    subgraph OLAP["Capa analítica: Hadoop + Hive"]
+        E --> H["HDFS<br/>raw_trades, raw_book"]
+        H --> CL["Limpieza<br/>clean_trades, clean_book"]
+        CL --> EN["Enriquecimiento<br/>+ datasets estáticos"]
+        EN --> F["Transformación<br/>features_1min + anomaly_score"]
+    end
+
+    F --> R["Consultas analíticas<br/>y hallazgos"]
+```
+
+- **Binance → Consumidor:** recibe los eventos en tiempo real por WebSocket.
+- **Consumidor → mongos:** cada evento se inserta con `w: "majority"`, por lo que solo se confirma cuando la mayoría de las réplicas del shard lo tienen.
+- **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, T}` para `trades`, `{s, ingested_at}` para `book`).
+- **Shards:** cada shard es un replica set de 3 nodos; si cae el primario, se elige uno nuevo automáticamente.
+- **Hadoop + Hive:** los datos se exportan a HDFS y se procesan con jobs de Hive para limpieza, enriquecimiento y transformación.
+ura
+[architecture.md](https://github.com/user-attachments/files/35281298/architecture.md)
+
+### ¿Por qué MongoDB?
+
+Seleccionamos MongoDB como base de datos de ingesta por tres razones:
+
+Formato nativo: Binance emite sus eventos en JSON y MongoDB los almacena como documentos BSON sin necesidad de transformarlos antes de insertarlos.
+Escritura rápida: el stream combinado produce decenas a cientos de eventos por segundo; MongoDB está optimizado para inserciones de alto volumen.
+Distribución integrada: ofrece replicación (replica sets) y particionamiento horizontal (sharding) de forma nativa, lo que permite cumplir con los requisitos de alta disponibilidad y escalabilidad.
+Topología del clúster
+
+El clúster se despliega con Docker Compose (infrastructure/docker-compose.yml) y está compuesto por 10 contenedores:
+
+Componente	Contenedores	Función
+Config servers (cfgRS)	cfg1, cfg2, cfg3	Almacenan los metadatos del clúster: qué datos viven en qué shard.
+Shard 1 (shard1RS)	s1a, s1b, s1c	Replica set de 3 nodos (1 primario + 2 secundarios) que almacena una parte de los datos.
+Shard 2 (shard2RS)	s2a, s2b, s2c	Replica set de 3 nodos que almacena la otra parte de los datos.
+Router (mongos)	mongos	Punto de entrada único (localhost:27017). Recibe las operaciones y las dirige al shard correspondiente.
+
+La configuración inicial (creación de replica sets, registro de shards, particionamiento de colecciones y creación de usuarios) se automatiza con el script infrastructure/init-cluster.sh.
+
+### Justificación de Arquitectura (Teorema CAP)
+
+En un sistema distribuido, ante una partición de red solo es posible garantizar dos de tres propiedades: Consistencia (C), Disponibilidad (A) y Tolerancia a particiones (P). La tolerancia a particiones es obligatoria en cualquier sistema distribuido, por lo que la decisión real es entre consistencia y disponibilidad.
+
+Nuestra arquitectura prioriza CP (Consistencia + Tolerancia a particiones).
+
+Comportamiento: en MongoDB, cada replica set tiene un único nodo primario que acepta escrituras. Si el primario cae o queda aislado, el replica set deja de aceptar escrituras durante unos segundos mientras los nodos restantes eligen un nuevo primario. Durante ese intervalo el sistema sacrifica disponibilidad, pero nunca acepta escrituras contradictorias.
+Justificación: el objetivo del proyecto es medir la calidad del volumen negociado y detectar patrones anómalos. Si el sistema aceptara trades duplicados, perdidos o en conflicto, el propio análisis quedaría contaminado: un trade duplicado podría parecer exactamente el tipo de actividad artificial que buscamos detectar. Por ello, la integridad de los datos es más importante que la disponibilidad absoluta.
+Costo aceptado: durante una elección de primario (unos segundos), las escrituras se pausan. Este riesgo se mitiga con w: "majority" y con mecanismos de reconexión en el consumidor, y los huecos pueden auditarse con los identificadores secuenciales a (aggTrade) y u (bookTicker).
+
+### Control de Accesos
+
+El acceso al clúster está restringido en dos niveles:
+
+1. Autenticación interna entre nodos. Todos los nodos del clúster comparten un keyfile (infrastructure/mongo-keyfile) que funciona como contraseña interna. Un nodo que no tenga este archivo no puede unirse al clúster.
+
+2. Autenticación de usuarios con control de accesos basado en roles (RBAC). Ningún cliente puede leer ni escribir sin usuario y contraseña. Se definieron tres usuarios siguiendo el principio de mínimo privilegio:
+
+| Usuario | Rol | Permisos | Uso |
+| :--- | :--- | :--- | :--- |
+| `admin` | `root` | Control total del clúster | Configuración y mantenimiento. |
+| `ingestor` | `insertOnly` (rol personalizado) | Solo insertar en la base `binance` | Utilizado por el consumidor. No puede leer, modificar ni borrar datos. |
+| `analyst` | `read` sobre `binance` | Solo lectura | Utilizado para consultas y exportación hacia la capa analítica. No puede modificar datos. |
+
+Separar los permisos de esta forma limita el daño ante un error o una credencial filtrada: si se compromete la contraseña del consumidor, no es posible leer ni borrar la información almacenada.
+
+Las contraseñas se almacenan en un archivo `.env` y el keyfile se genera localmente; ambos están incluidos en `.gitignore` y nunca se suben al repositorio.
+
+## Consumidor de Datos
+
+### Exploración inicial del stream
+
+Antes de construir el pipeline, el script `ingestion/explore_stream.py` se conecta al stream combinado durante 60 segundos y mide el caudal de eventos. Resultado obtenido: **[N] eventos en 60 segundos ([X] eventos/segundo)**, lo que confirma el cumplimiento del mínimo de 1 evento por segundo.
+
+### Consumidor
+
+El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
+
+1. Se conecta por WebSocket al endpoint multiplexado de Binance (aggTrade + bookTicker para los 5 pares).
+2. Identifica el tipo de cada mensaje mediante el campo `stream` (por ejemplo, `btcusdt@aggTrade` o `btcusdt@bookTicker`).
+3. Agrega a cada evento el campo `ingested_at` con la hora de recepción en UTC.
+4. Inserta los eventos de `aggTrade` en la colección `trades` y los de `bookTicker` en la colección `book`, autenticándose como el usuario `ingestor` a través del router `mongos`.
+## Cómo Ejecutar el Proyecto
+
+**Requisitos:** Docker Desktop, Python 3.11+ y Git.
+
+1. Clonar el repositorio:
+   ```bash
+   git clone https://github.com/<organizacion>/proyecto-final.git
+   cd proyecto-final
+   ```
+2. Instalar las dependencias de Python:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. Crear el archivo de contraseñas y editarlo:
+   ```bash
+   cp .env.example .env
+   ```
+4. Generar el keyfile del clúster:
+   ```bash
+   openssl rand -base64 756 > infrastructure/mongo-keyfile
+   ```
+5. Levantar e inicializar el clúster (solo la primera vez):
+   ```bash
+   cd infrastructure
+   docker compose up -d
+   chmod +x init-cluster.sh test-access.sh
+   ./init-cluster.sh
+   cd ..
+   ```
+6. Iniciar la ingesta:
+   ```bash
+   python ingestion/consumer.py
+   ```
+7. (Opcional) Verificar el control de accesos:
+   ```bash
+   cd infrastructure && ./test-access.sh
+   ```
+
+Para detener el clúster: `docker compose down` (los datos se conservan). Para borrarlo por completo: `docker compose down -v`.
 
 ## Optimización y validación de la capa de ingesta
 
