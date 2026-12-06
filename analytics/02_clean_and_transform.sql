@@ -47,38 +47,96 @@ SELECT
   price,
   qty,
   trade_time_ms,
+  event_time_ms,
+  CASE
+    WHEN event_time_ms IS NOT NULL THEN event_time_ms - trade_time_ms
+    ELSE NULL
+  END AS exchange_latency_ms,
   FROM_UNIXTIME(CAST(trade_time_ms / 1000 AS BIGINT)) AS trade_ts,
   is_buyer_maker
 FROM dedup
 WHERE rn = 1;
 
 -- ==============================================================================
--- 2. Limpieza de book y cálculo de spread (ask - bid)
+-- 2. Limpieza de book, cálculo de spread (ask - bid) y ventana de minuto
 -- ==============================================================================
 DROP TABLE IF EXISTS clean_book;
 
 CREATE TABLE clean_book AS
+WITH parsed_book AS (
+  SELECT
+    get_json_object(raw_json, '$.s') AS symbol,
+    CAST(get_json_object(raw_json, '$.u') AS BIGINT) AS update_id,
+    CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18)) AS best_bid,
+    CAST(get_json_object(raw_json, '$.B') AS DECIMAL(38, 18)) AS best_bid_qty,
+    CAST(get_json_object(raw_json, '$.a') AS DECIMAL(38, 18)) AS best_ask,
+    CAST(get_json_object(raw_json, '$.A') AS DECIMAL(38, 18)) AS best_ask_qty,
+    regexp_extract(
+      get_json_object(raw_json, '$.ingested_at'),
+      '([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})',
+      1
+    ) AS ingested_min_iso
+  FROM raw_book
+  WHERE raw_json IS NOT NULL
+)
 SELECT
-  get_json_object(raw_json, '$.s') AS symbol,
-  CAST(get_json_object(raw_json, '$.u') AS BIGINT) AS update_id,
-  CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18)) AS best_bid,
-  CAST(get_json_object(raw_json, '$.B') AS DECIMAL(38, 18)) AS best_bid_qty,
-  CAST(get_json_object(raw_json, '$.a') AS DECIMAL(38, 18)) AS best_ask,
-  CAST(get_json_object(raw_json, '$.A') AS DECIMAL(38, 18)) AS best_ask_qty,
-  CAST(get_json_object(raw_json, '$.a') AS DECIMAL(38, 18))
-    - CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18)) AS spread
-FROM raw_book
-WHERE raw_json IS NOT NULL
-  AND get_json_object(raw_json, '$.s') IS NOT NULL
-  AND CAST(get_json_object(raw_json, '$.u') AS BIGINT) IS NOT NULL
-  AND CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18)) > 0
-  AND CAST(get_json_object(raw_json, '$.B') AS DECIMAL(38, 18)) >= 0
-  AND CAST(get_json_object(raw_json, '$.A') AS DECIMAL(38, 18)) >= 0
-  AND CAST(get_json_object(raw_json, '$.a') AS DECIMAL(38, 18))
-      >= CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18));
+  symbol,
+  update_id,
+  best_bid,
+  best_bid_qty,
+  best_ask,
+  best_ask_qty,
+  best_ask - best_bid AS spread,
+  (best_ask + best_bid) / 2 AS mid_price,
+  CASE
+    WHEN (best_ask + best_bid) > 0
+      THEN ((best_ask - best_bid) / ((best_ask + best_bid) / 2)) * 10000
+    ELSE NULL
+  END AS spread_bps,
+  CASE
+    WHEN ingested_min_iso IS NOT NULL AND ingested_min_iso <> ''
+      THEN CONCAT(REPLACE(ingested_min_iso, 'T', ' '), ':00')
+    ELSE NULL
+  END AS window_start
+FROM parsed_book
+WHERE symbol IS NOT NULL
+  AND update_id IS NOT NULL
+  AND best_bid > 0
+  AND best_bid_qty >= 0
+  AND best_ask_qty >= 0
+  AND best_ask >= best_bid;
 
 -- ==============================================================================
--- 3. Agregación por minuto y par para detección de anomalías / calidad de volumen
+-- 3. Enriquecimiento: JOIN de clean_trades con dataset estático de metadatos
+-- ==============================================================================
+DROP TABLE IF EXISTS enriched_trades;
+
+CREATE TABLE enriched_trades AS
+SELECT
+  t.symbol,
+  t.agg_trade_id,
+  t.price,
+  t.qty,
+  t.price * t.qty AS notional_usdt,
+  t.trade_time_ms,
+  t.event_time_ms,
+  t.exchange_latency_ms,
+  t.trade_ts,
+  t.is_buyer_maker,
+  m.base_asset,
+  m.quote_asset,
+  m.asset_name,
+  m.network,
+  m.category,
+  m.market_cap_tier,
+  m.tick_size,
+  m.step_size
+FROM clean_trades t
+LEFT JOIN static_token_metadata m
+  ON t.symbol = m.symbol;
+
+-- ==============================================================================
+-- 4. Transformación: features_1min (1 fila por activo y minuto + anomaly_score)
 -- ==============================================================================
 DROP TABLE IF EXISTS features_1min;
 
@@ -86,26 +144,109 @@ CREATE TABLE features_1min AS
 WITH minute_trades AS (
   SELECT
     symbol,
+    asset_name,
+    category,
+    market_cap_tier,
     FROM_UNIXTIME(CAST(FLOOR(trade_time_ms / 60000) * 60 AS BIGINT)) AS window_start,
+    trade_time_ms,
+    agg_trade_id,
     price,
     qty,
+    notional_usdt,
     is_buyer_maker,
     COUNT(*) OVER (PARTITION BY symbol, FLOOR(trade_time_ms / 60000), qty) AS qty_repeat_cnt,
-    COUNT(*) OVER (PARTITION BY symbol, FLOOR(trade_time_ms / 60000)) AS total_trades_in_min
-  FROM clean_trades
+    ROW_NUMBER() OVER (PARTITION BY symbol, FLOOR(trade_time_ms / 60000) ORDER BY trade_time_ms ASC, agg_trade_id ASC) AS rn_asc,
+    ROW_NUMBER() OVER (PARTITION BY symbol, FLOOR(trade_time_ms / 60000) ORDER BY trade_time_ms DESC, agg_trade_id DESC) AS rn_desc
+  FROM enriched_trades
+),
+trade_agg AS (
+  SELECT
+    symbol,
+    MAX(asset_name) AS asset_name,
+    MAX(category) AS category,
+    MAX(market_cap_tier) AS market_cap_tier,
+    window_start,
+    COUNT(*) AS trade_count,
+    MAX(CASE WHEN rn_asc = 1 THEN price END) AS open_price,
+    MAX(CASE WHEN rn_desc = 1 THEN price END) AS close_price,
+    AVG(price) AS avg_price,
+    MIN(price) AS min_price,
+    MAX(price) AS max_price,
+    SUM(qty) AS volume_qty,
+    SUM(notional_usdt) AS volume_usdt,
+    AVG(CASE WHEN is_buyer_maker = FALSE THEN 1.0 ELSE 0.0 END) AS pct_aggressive_buyers,
+    AVG(CASE WHEN qty_repeat_cnt > 1 THEN 1.0 ELSE 0.0 END) AS pct_repeated_size
+  FROM minute_trades
+  GROUP BY symbol, window_start
+),
+book_agg AS (
+  SELECT
+    symbol,
+    window_start,
+    COUNT(*) AS book_updates,
+    AVG(spread) AS avg_spread,
+    AVG(spread_bps) AS avg_spread_bps
+  FROM clean_book
+  WHERE window_start IS NOT NULL
+  GROUP BY symbol, window_start
+),
+joined AS (
+  SELECT
+    t.symbol,
+    t.asset_name,
+    t.category,
+    t.market_cap_tier,
+    t.window_start,
+    t.trade_count,
+    t.open_price,
+    t.close_price,
+    t.avg_price,
+    t.min_price,
+    t.max_price,
+    t.close_price - t.open_price AS price_change,
+    CASE
+      WHEN t.open_price > 0 THEN ((t.close_price - t.open_price) / t.open_price) * 100.0
+      ELSE 0.0
+    END AS price_change_pct,
+    t.volume_qty,
+    t.volume_usdt,
+    t.pct_aggressive_buyers,
+    t.pct_repeated_size,
+    b.book_updates,
+    b.avg_spread,
+    b.avg_spread_bps,
+    b.avg_spread - LAG(b.avg_spread) OVER (PARTITION BY t.symbol ORDER BY t.window_start) AS spread_change
+  FROM trade_agg t
+  LEFT JOIN book_agg b
+    ON t.symbol = b.symbol
+   AND t.window_start = b.window_start
 )
 SELECT
   symbol,
+  asset_name,
+  category,
+  market_cap_tier,
   window_start,
-  MAX(total_trades_in_min) AS trade_count,
-  AVG(price) AS avg_price,
-  SUM(qty) AS volume_qty,
-  AVG(CASE WHEN is_buyer_maker = FALSE THEN 1.0 ELSE 0.0 END) AS pct_aggressive_buyers,
-  AVG(CASE WHEN qty_repeat_cnt > 1 THEN 1.0 ELSE 0.0 END) AS pct_repeated_size,
+  trade_count,
+  open_price,
+  close_price,
+  avg_price,
+  min_price,
+  max_price,
+  price_change,
+  price_change_pct,
+  volume_qty,
+  volume_usdt,
+  pct_aggressive_buyers,
+  pct_repeated_size,
+  book_updates,
+  avg_spread,
+  avg_spread_bps,
+  spread_change,
   (
-    CASE WHEN MAX(total_trades_in_min) >= 20 THEN 1 ELSE 0 END
-    + CASE WHEN AVG(CASE WHEN qty_repeat_cnt > 1 THEN 1.0 ELSE 0.0 END) >= 0.30 THEN 1 ELSE 0 END
-    + CASE WHEN ABS(AVG(CASE WHEN is_buyer_maker = FALSE THEN 1.0 ELSE 0.0 END) - 0.5) <= 0.05 THEN 1 ELSE 0 END
+    CASE WHEN trade_count >= 20 THEN 1 ELSE 0 END
+    + CASE WHEN pct_repeated_size >= 0.30 THEN 1 ELSE 0 END
+    + CASE WHEN ABS(pct_aggressive_buyers - 0.5) <= 0.05 THEN 1 ELSE 0 END
+    + CASE WHEN trade_count >= 20 AND ABS(price_change_pct) <= 0.01 THEN 1 ELSE 0 END
   ) AS anomaly_score
-FROM minute_trades
-GROUP BY symbol, window_start;
+FROM joined;

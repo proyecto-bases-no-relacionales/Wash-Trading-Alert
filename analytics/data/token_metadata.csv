@@ -1,0 +1,6 @@
+symbol,base_asset,quote_asset,asset_name,network,category,market_cap_tier,tick_size,step_size
+BTCUSDT,BTC,USDT,Bitcoin,Bitcoin,Layer 1 - Store of Value,Mega Cap,0.01,0.00001
+ETHUSDT,ETH,USDT,Ethereum,Ethereum,Layer 1 - Smart Contracts,Mega Cap,0.01,0.0001
+BNBUSDT,BNB,USDT,BNB,BNB Smart Chain,Exchange / Layer 1,Large Cap,0.01,0.001
+SOLUSDT,SOL,USDT,Solana,Solana,Layer 1 - Smart Contracts,Large Cap,0.01,0.001
+XRPUSDT,XRP,USDT,XRP,XRP Ledger,Payments / Layer 1,Large Cap,0.0001,0.1

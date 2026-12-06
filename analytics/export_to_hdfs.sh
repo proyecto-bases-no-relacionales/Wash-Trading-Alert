@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Script de Exportación de MongoDB y Carga a HDFS
-# Fase 6: Hive e integración de datos
+# Script de Exportación de MongoDB y Carga a HDFS (incluye dataset estático)
+# Fase 6 y Fase 7: Hive e integración de datos
 # ==============================================================================
 set -euo pipefail
 
@@ -21,6 +21,7 @@ ANALYST_USER=${ANALYST_USER:-analyst}
 ANALYST_PASS=${ANALYST_PASS:-change_me_analyst}
 NAMENODE_CONTAINER=${NAMENODE_CONTAINER:-proyecto-hdfs-namenode}
 MONGO_COMPOSE_FILE="$ROOT_DIR/infrastructure/docker-compose.yml"
+STATIC_METADATA_FILE="$SCRIPT_DIR/data/token_metadata.csv"
 OUTPUT_DIR="$SCRIPT_DIR/data_export"
 mkdir -p "$OUTPUT_DIR"
 
@@ -31,6 +32,11 @@ BOOK_FILE="$OUTPUT_DIR/book.json"
 if ! docker ps --format '{{.Names}}' | grep -qx "$NAMENODE_CONTAINER"; then
   echo "Error: El contenedor NameNode '$NAMENODE_CONTAINER' no está en ejecución."
   echo "Inícialo primero con: docker compose -f hadoop/docker-compose.yml up -d"
+  exit 1
+fi
+
+if [ ! -f "$STATIC_METADATA_FILE" ]; then
+  echo "Error: No se encontró el dataset estático en $STATIC_METADATA_FILE"
   exit 1
 fi
 
@@ -62,7 +68,7 @@ echo ""
 echo "=========================================================="
 echo "2/4 Creando directorios destino en HDFS..."
 echo "=========================================================="
-docker exec "$NAMENODE_CONTAINER" hdfs dfs -mkdir -p /proyecto/trades /proyecto/book
+docker exec "$NAMENODE_CONTAINER" hdfs dfs -mkdir -p /proyecto/trades /proyecto/book /proyecto/static
 
 echo ""
 echo "=========================================================="
@@ -70,20 +76,22 @@ echo "3/4 Transfiriendo archivos al NameNode ($NAMENODE_CONTAINER)..."
 echo "=========================================================="
 docker cp "$TRADES_FILE" "$NAMENODE_CONTAINER":/tmp/trades.json
 docker cp "$BOOK_FILE" "$NAMENODE_CONTAINER":/tmp/book.json
+docker cp "$STATIC_METADATA_FILE" "$NAMENODE_CONTAINER":/tmp/token_metadata.csv
 
 echo ""
 echo "=========================================================="
-echo "4/4 Cargando archivos a HDFS (/proyecto/trades y /proyecto/book)..."
+echo "4/4 Cargando archivos a HDFS (/proyecto/trades, /book y /static)..."
 echo "=========================================================="
 docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/trades.json /proyecto/trades/
 docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/book.json /proyecto/book/
+docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/token_metadata.csv /proyecto/static/
 
 # Limpieza temporal en el NameNode
-docker exec "$NAMENODE_CONTAINER" rm -f /tmp/trades.json /tmp/book.json
+docker exec "$NAMENODE_CONTAINER" rm -f /tmp/trades.json /tmp/book.json /tmp/token_metadata.csv
 
 echo ""
 echo "Listando contenido en HDFS:"
-docker exec "$NAMENODE_CONTAINER" hdfs dfs -ls /proyecto/trades /proyecto/book
+docker exec "$NAMENODE_CONTAINER" hdfs dfs -ls /proyecto/trades /proyecto/book /proyecto/static
 
 echo ""
 echo "¡Carga a HDFS finalizada con éxito!"
