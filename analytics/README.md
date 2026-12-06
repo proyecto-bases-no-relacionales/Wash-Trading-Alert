@@ -29,7 +29,9 @@ Hive Metastore + PostgreSQL
 
 | Archivo | Descripción |
 | :--- | :--- |
-| [`docker-compose.hive.yml`](docker-compose.hive.yml) | Despliegue de PostgreSQL (Hive Metastore DB), Hive Metastore y HiveServer2 conectado a la red `pipeline_net`. |
+| [`Dockerfile.hive`](Dockerfile.hive) | Extiende `apache/hive:4.0.0` agregando el driver JDBC oficial de PostgreSQL (`/opt/hive/lib/postgresql-42.7.4.jar`). |
+| [`conf/`](conf/) | Archivos XML de configuración (`core-site.xml`, `hdfs-site.xml`, `hive-site.xml`, `tez-site.xml`) para conectar Hive a HDFS, PostgreSQL y Tez en modo local. |
+| [`docker-compose.hive.yml`](docker-compose.hive.yml) | Despliegue de PostgreSQL (Hive Metastore DB), Hive Metastore y HiveServer2 con healthchecks, conectados a la red `pipeline_net`. |
 | [`export_to_hdfs.sh`](export_to_hdfs.sh) | Automatiza la exportación de las colecciones desde MongoDB con credenciales de `analyst` y las sube a HDFS. |
 | [`01_create_raw_tables.sql`](01_create_raw_tables.sql) | Crea la base de datos `binance_analytics` y las tablas externas `raw_trades` y `raw_book` sobre las rutas de HDFS. |
 | [`02_clean_and_transform.sql`](02_clean_and_transform.sql) | Procesa y limpia los datos (`clean_trades`, `clean_book`) y genera la tabla de características `features_1min` con el cálculo de `anomaly_score`. |
@@ -42,7 +44,7 @@ Hive Metastore + PostgreSQL
 ### Paso 1: Iniciar los servicios de Hive
 Asegúrate de que la red `pipeline_net` exista y que el clúster Hadoop (NameNode) esté activo.
 ```bash
-docker compose -f docker-compose.hive.yml up -d
+docker compose -f docker-compose.hive.yml up -d --build
 ```
 
 ### Paso 2: Exportar desde MongoDB y subir a HDFS

@@ -8,50 +8,69 @@ services:
       POSTGRES_PASSWORD: hive_password
     volumes:
       - hive_metastore_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hive -d metastore"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - pipeline_net
     restart: unless-stopped
 
   hive-metastore:
-    image: apache/hive:4.0.0
+    build:
+      context: .
+      dockerfile: Dockerfile.hive
+    image: proyecto-hive:4.0.0
     container_name: hive-metastore
     hostname: hive-metastore
-    command: ["/opt/hive/bin/hive", "--service", "metastore"]
     environment:
       SERVICE_NAME: metastore
       DB_DRIVER: postgres
-      HIVE_METASTORE_DB_TYPE: postgres
-      HIVE_METASTORE_DB_URL: jdbc:postgresql://hive-metastore-db:5432/metastore
-      HIVE_METASTORE_DB_USER: hive
-      HIVE_METASTORE_DB_PASSWORD: hive_password
-      HIVE_CUSTOM_CONF_DIR: /opt/hive/conf
-      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
-      IS_RESUME: "true"
+      HIVE_CUSTOM_CONF_DIR: /opt/hive/custom-conf
+      HADOOP_CONF_DIR: /opt/hive/conf
+      TEZ_CONF_DIR: /opt/hive/conf
     ports:
       - "9083:9083"
     volumes:
+      - ./conf:/opt/hive/custom-conf:ro
       - hive_warehouse:/opt/hive/data/warehouse
     depends_on:
-      - hive-metastore-db
+      hive-metastore-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/9083'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     networks:
       - pipeline_net
     restart: unless-stopped
 
   hive-server2:
-    image: apache/hive:4.0.0
+    build:
+      context: .
+      dockerfile: Dockerfile.hive
+    image: proyecto-hive:4.0.0
     container_name: hive-server2
     hostname: hive-server2
-    command: ["/opt/hive/bin/hiveserver2"]
     environment:
       SERVICE_NAME: hiveserver2
-      HIVE_CONF_hive_metastore_uris: thrift://hive-metastore:9083
-      HIVE_CUSTOM_CONF_DIR: /opt/hive/conf
-      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+      DB_DRIVER: postgres
+      IS_RESUME: "true"
+      HIVE_CUSTOM_CONF_DIR: /opt/hive/custom-conf
+      HADOOP_CONF_DIR: /opt/hive/conf
+      TEZ_CONF_DIR: /opt/hive/conf
+      SERVICE_OPTS: "-Dhive.metastore.uris=thrift://hive-metastore:9083"
     ports:
       - "10000:10000"
       - "10002:10002"
+    volumes:
+      - ./conf:/opt/hive/custom-conf:ro
     depends_on:
-      - hive-metastore
+      hive-metastore:
+        condition: service_healthy
     networks:
       - pipeline_net
     restart: unless-stopped

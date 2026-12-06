@@ -3,7 +3,9 @@ USE binance_analytics;
 -- ==============================================================================
 -- 1. Limpieza y tipado de trades (deduplicando por símbolo y aggregate trade id 'a')
 -- ==============================================================================
-CREATE TABLE IF NOT EXISTS clean_trades AS
+DROP TABLE IF EXISTS clean_trades;
+
+CREATE TABLE clean_trades AS
 WITH parsed AS (
   SELECT
     get_json_object(raw_json, '$.s') AS symbol,
@@ -12,7 +14,11 @@ WITH parsed AS (
     CAST(get_json_object(raw_json, '$.q') AS DECIMAL(38, 18)) AS qty,
     CAST(get_json_object(raw_json, '$.T') AS BIGINT) AS trade_time_ms,
     CAST(get_json_object(raw_json, '$.E') AS BIGINT) AS event_time_ms,
-    CAST(get_json_object(raw_json, '$.m') AS BOOLEAN) AS is_buyer_maker
+    CASE
+      WHEN LOWER(get_json_object(raw_json, '$.m')) = 'true' THEN TRUE
+      WHEN LOWER(get_json_object(raw_json, '$.m')) = 'false' THEN FALSE
+      ELSE NULL
+    END AS is_buyer_maker
   FROM raw_trades
   WHERE raw_json IS NOT NULL
 ),
@@ -24,6 +30,7 @@ filtered AS (
     AND price > 0
     AND qty > 0
     AND trade_time_ms IS NOT NULL
+    AND is_buyer_maker IS NOT NULL
 ),
 dedup AS (
   SELECT
@@ -48,7 +55,9 @@ WHERE rn = 1;
 -- ==============================================================================
 -- 2. Limpieza de book y cálculo de spread (ask - bid)
 -- ==============================================================================
-CREATE TABLE IF NOT EXISTS clean_book AS
+DROP TABLE IF EXISTS clean_book;
+
+CREATE TABLE clean_book AS
 SELECT
   get_json_object(raw_json, '$.s') AS symbol,
   CAST(get_json_object(raw_json, '$.u') AS BIGINT) AS update_id,
@@ -61,14 +70,19 @@ SELECT
 FROM raw_book
 WHERE raw_json IS NOT NULL
   AND get_json_object(raw_json, '$.s') IS NOT NULL
+  AND CAST(get_json_object(raw_json, '$.u') AS BIGINT) IS NOT NULL
   AND CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18)) > 0
+  AND CAST(get_json_object(raw_json, '$.B') AS DECIMAL(38, 18)) >= 0
+  AND CAST(get_json_object(raw_json, '$.A') AS DECIMAL(38, 18)) >= 0
   AND CAST(get_json_object(raw_json, '$.a') AS DECIMAL(38, 18))
       >= CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18));
 
 -- ==============================================================================
 -- 3. Agregación por minuto y par para detección de anomalías / calidad de volumen
 -- ==============================================================================
-CREATE TABLE IF NOT EXISTS features_1min AS
+DROP TABLE IF EXISTS features_1min;
+
+CREATE TABLE features_1min AS
 WITH minute_trades AS (
   SELECT
     symbol,

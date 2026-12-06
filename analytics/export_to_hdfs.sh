@@ -3,14 +3,15 @@
 # Script de Exportación de MongoDB y Carga a HDFS
 # Fase 6: Hive e integración de datos
 # ==============================================================================
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# 1. Cargar credenciales desde .env
+# 1. Cargar credenciales desde .env (tolerando finales de línea CRLF de Windows)
 if [ -f "$ROOT_DIR/.env" ]; then
-  source "$ROOT_DIR/.env"
+  # shellcheck disable=SC1090
+  source <(tr -d '\r' < "$ROOT_DIR/.env")
 else
   echo "Error: No se encontró el archivo .env en $ROOT_DIR"
   exit 1
@@ -19,30 +20,38 @@ fi
 ANALYST_USER=${ANALYST_USER:-analyst}
 ANALYST_PASS=${ANALYST_PASS:-change_me_analyst}
 NAMENODE_CONTAINER=${NAMENODE_CONTAINER:-proyecto-hdfs-namenode}
+MONGO_COMPOSE_FILE="$ROOT_DIR/infrastructure/docker-compose.yml"
 OUTPUT_DIR="$SCRIPT_DIR/data_export"
 mkdir -p "$OUTPUT_DIR"
 
 TRADES_FILE="$OUTPUT_DIR/trades.json"
 BOOK_FILE="$OUTPUT_DIR/book.json"
 
+# Validar que el contenedor NameNode esté corriendo
+if ! docker ps --format '{{.Names}}' | grep -qx "$NAMENODE_CONTAINER"; then
+  echo "Error: El contenedor NameNode '$NAMENODE_CONTAINER' no está en ejecución."
+  echo "Inícialo primero con: docker compose -f hadoop/docker-compose.yml up -d"
+  exit 1
+fi
+
 echo "=========================================================="
 echo "1/4 Exportando datos desde MongoDB (usuario: $ANALYST_USER)..."
 echo "=========================================================="
 
-# Intentar usar mongoexport local o vía contenedor temporal con mongo-tools
+# Usar mongoexport local o el incluido en el contenedor mongos (imagen oficial mongo:7)
 if command -v mongoexport >/dev/null 2>&1; then
   mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
     --collection=trades --out="$TRADES_FILE"
   mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
     --collection=book --out="$BOOK_FILE"
 else
-  echo "mongoexport no encontrado en host local. Usando contenedor docker con mongo-tools..."
-  docker run --rm --network host -v "$OUTPUT_DIR:/out" rtsp/mongotools \
+  echo "mongoexport no encontrado en host local. Ejecutando mongoexport desde el contenedor mongos..."
+  docker compose -f "$MONGO_COMPOSE_FILE" exec -T mongos \
     mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
-    --collection=trades --out=/out/trades.json
-  docker run --rm --network host -v "$OUTPUT_DIR:/out" rtsp/mongotools \
+    --collection=trades > "$TRADES_FILE"
+  docker compose -f "$MONGO_COMPOSE_FILE" exec -T mongos \
     mongoexport --uri="mongodb://${ANALYST_USER}:${ANALYST_PASS}@localhost:27017/binance?authSource=admin" \
-    --collection=book --out=/out/book.json
+    --collection=book > "$BOOK_FILE"
 fi
 
 echo "Exportación completada:"
