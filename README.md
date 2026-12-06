@@ -1,6 +1,19 @@
 # proyecto-final
 Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Otoño 2026.
 
+## Tabla de Contenidos
+
+- [Integrantes del Equipo](#integrantes-del-equipo)
+- [Enlaces a las APIs y Documentación](#enlaces-a-las-apis-y-documentación)
+- [Estructura del Repositorio](#estructura-del-repositorio)
+- [Resumen del Stream de Datos](#resumen-del-stream-de-datos)
+- [Arquitectura del sistema](#arquitectura-del-sistema)
+- [Consumidor de Datos](#consumidor-de-datos)
+- [Cómo Ejecutar el Proyecto](#cómo-ejecutar-el-proyecto)
+- [Optimización y validación de la capa de ingesta](#optimización-y-validación-de-la-capa-de-ingesta)
+- [Hadoop/HDFS — Almacenamiento distribuido](#hadoophdfs--almacenamiento-distribuido)
+- [Hive e Integración de Datos — Capa Analítica](#hive-e-integración-de-datos--capa-analítica)
+
 ## Integrantes del Equipo
 
 | Nombre Completo | Clave Única | GitHub |
@@ -769,54 +782,60 @@ Para instrucciones y detalles adicionales, consultar [`hadoop/README.md`](hadoop
 
 ## Hive e Integración de Datos — Capa Analítica
 
-La capa analítica utiliza Apache Hive 4.0.0 respaldado por PostgreSQL 15 como Metastore, desplegado mediante Docker Compose. Su función es conectar la capa transaccional NoSQL (MongoDB) con el sistema de archivos distribuido (HDFS), estructurar los datos mediante tablas externas y procesar consultas analíticas para la detección de señales de *wash trading* y manipulación de mercado.
+La capa analítica utiliza Apache Hive 4.0.0 respaldado por PostgreSQL 15 como Metastore, desplegado mediante Docker Compose. Su función es conectar la capa transaccional NoSQL (MongoDB) con el sistema de archivos distribuido (HDFS), estructurar y enriquecer los datos mediante tablas externas y procesar consultas analíticas complejas para la detección de señales de *wash trading* y evaluación de calidad de volumen.
 
 ### Arquitectura de Hive y Metastore
 
-- **Hive Metastore DB:** contenedor PostgreSQL 15 (`hive-metastore-db`) que almacena de manera persistente los metadatos del catálogo (definición de esquemas, tipos de columnas y rutas en HDFS).
-- **Hive Metastore Service:** servicio (`hive-metastore`) que administra el acceso a los metadatos y se conecta al NameNode distribuido (`hdfs://namenode:9000`).
-- **HiveServer2:** motor de servicio (`hive-server2`) que expone el puerto Thrift/JDBC `10000` (e interfaz web en el puerto `10002`) para la ejecución de consultas analíticas vía Beeline o clientes externos.
-- **Red Docker:** `pipeline_net`, compartida de forma externa con el clúster HDFS de Hadoop para la comunicación directa entre componentes.
-- **Persistencia:** volúmenes `hive_metastore_db` y `hive_warehouse` para salvaguardar el catálogo y los datos gestionados.
+- **Imagen personalizada con JDBC (`analytics/Dockerfile.hive`):** extiende `apache/hive:4.0.0` incorporando el driver JDBC oficial de PostgreSQL (`postgresql-42.7.4.jar`) en `/opt/hive/lib/`.
+- **Configuración XML (`analytics/conf/`):** incluye `core-site.xml`, `hdfs-site.xml`, `hive-site.xml` y `tez-site.xml` para conectar Hive directamente con el NameNode de HDFS (`hdfs://namenode:9000`), la base del Metastore en PostgreSQL y Apache Tez en modo local (sin requerir YARN).
+- **Hive Metastore DB:** contenedor PostgreSQL 15 (`hive-metastore-db`) con *healthcheck* que almacena de manera persistente el catálogo de esquemas, columnas y ubicaciones en HDFS.
+- **Hive Metastore Service:** servicio (`hive-metastore`) que inicializa o actualiza el esquema con `schematool` y atiende peticiones Thrift en el puerto `9083`.
+- **HiveServer2:** motor de consultas (`hive-server2`) en el puerto JDBC `10000` (e interfaz web en `10002`) conectado al Metastore y listo para consultas vía Beeline.
+- **Red Docker y persistencia:** conectado a la red externa `pipeline_net` (compartida con Hadoop) y respaldado por los volúmenes `hive_metastore_db` y `hive_warehouse`.
 
-La configuración del entorno analítico se encuentra centralizada en el archivo `analytics/docker-compose.hive.yml`.
+La orquestación completa de este módulo se encuentra en `analytics/docker-compose.hive.yml`.
 
 ### Despliegue de la Infraestructura Hive
 
-El arranque de los servicios analíticos se gestiona con Docker Compose a partir del archivo de configuración `analytics/docker-compose.hive.yml`, una vez que la red compartida y los servicios de almacenamiento de Hadoop se encuentran operativos. Al iniciar el stack, se habilitan automáticamente el catálogo relacional en PostgreSQL, el servicio del Metastore y el servidor HiveServer2.
+El arranque de los servicios analíticos se gestiona con Docker Compose a partir de `analytics/docker-compose.hive.yml` (construyendo la imagen con el driver de PostgreSQL) una vez que el clúster HDFS y la red `pipeline_net` están activos. Los *healthchecks* garantizan el orden de arranque: primero PostgreSQL, después Hive Metastore y finalmente HiveServer2.
 
 ### Integración y Carga de Datos: MongoDB → HDFS
 
-El pipeline de transferencia y carga está automatizado mediante el script `analytics/export_to_hdfs.sh`, el cual ejecuta el flujo en dos fases:
+El pipeline de transferencia y carga está automatizado mediante el script `analytics/export_to_hdfs.sh`, que ejecuta el flujo en dos fases:
 
 1. **Extracción desde MongoDB:**  
-   El proceso se conecta al router `mongos` a través del puerto transaccional `27017` autenticado con el usuario de solo lectura `analyst` (siguiendo el principio de mínimo privilegio). Desde allí, extrae las colecciones `binance.trades` y `binance.book` hacia archivos locales en formato JSON Lines (`trades.json` y `book.json`).
+   Utiliza `mongoexport` (local o directamente desde el contenedor oficial `mongos` de `mongo:7`) autenticado con el usuario de solo lectura `analyst` (principio de mínimo privilegio) para extraer `binance.trades` y `binance.book` en formato JSON Lines.
 2. **Carga en el clúster HDFS:**  
-   Los archivos generados se transfieren al contenedor NameNode (`proyecto-hdfs-namenode`) y se colocan dentro del sistema distribuido en los directorios `/proyecto/trades/` y `/proyecto/book/` para dejarlos inmediatamente disponibles para Hive.
+   Transfiere las exportaciones y el dataset estático `analytics/data/token_metadata.csv` al contenedor NameNode (`proyecto-hdfs-namenode`) y los coloca en `/proyecto/trades/`, `/proyecto/book/` y `/proyecto/static/`.
 
-### Tablas en Hive y Modelado Analítico
+### Tablas en Hive, Enriquecimiento y Modelado Analítico
 
-El procesamiento analítico se organiza en dos scripts SQL dentro de `analytics/`:
+El procesamiento analítico se organiza en tres scripts SQL dentro de `analytics/`:
 
-#### 1. Tablas RAW Externas (`analytics/01_create_raw_tables.sql`)
-Crea la base de datos `binance_analytics` y define tablas externas para evitar duplicar el almacenamiento físico. De este modo, Hive lee directamente los archivos JSON crudos almacenados en HDFS:
-- `raw_trades`: mapea hacia el directorio `/proyecto/trades`, interpretando cada registro como una cadena de texto sin procesar (`raw_json`) almacenada como archivo de texto plano (`TEXTFILE`).
-- `raw_book`: mapea hacia el directorio `/proyecto/book`, estructurada idénticamente para los eventos de libro de órdenes.
+#### 1. Tablas RAW y Dataset Estático (`analytics/01_create_raw_tables.sql`)
+Crea la base de datos `binance_analytics` y define tablas externas sin duplicar almacenamiento físico en HDFS:
+- `raw_trades` (`/proyecto/trades`) y `raw_book` (`/proyecto/book`): leen cada línea JSON cruda como texto (`TEXTFILE`).
+- `static_token_metadata` (`/proyecto/static`): carga metadatos públicos de los 5 pares (`BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT`, `XRPUSDT`) con activo base, red, categoría de proyecto, tier de capitalización, `tick_size` y `step_size`.
 
-#### 2. Limpieza y Detección de Anomalías (`analytics/02_clean_and_transform.sql`)
-- **`clean_trades`:** extrae campos del JSON crudo mediante la función `get_json_object`, castea los precios y cantidades a valores decimales de alta precisión (`DECIMAL(38, 18)`) para preservar la fidelidad monetaria de Binance, y elimina transacciones duplicadas utilizando funciones de ventana (`ROW_NUMBER()` particionado por símbolo y número de trade agregado ordenado cronológicamente).
-- **`clean_book`:** extrae niveles de oferta y demanda, validando que los precios sean positivos y consistentes, y calcula en tiempo real el diferencial de mercado (`spread = best_ask - best_bid`).
-- **`features_1min`:** agrupa las transacciones en ventanas temporales de un minuto por cada par, generando indicadores clave de microestructura:
-  - `trade_count`: conteo total de transacciones por ventana de un minuto.
-  - `avg_price` y `volume_qty`: precio promedio y volumen total operado en la ventana.
-  - `pct_aggressive_buyers`: proporción de compras donde el tomador consumió liquidez preexistente (`is_buyer_maker = false`).
-  - `pct_repeated_size`: porcentaje de órdenes ejecutadas con exactamente el mismo tamaño dentro del mismo minuto, patrón característico de manipulación algorítmica y bots de *wash trading*.
-  - `anomaly_score`: índice compuesto de sospecha que suma alertas ante alta concentración de tamaños repetidos, actividad atípica y desbalances en la agresividad compradora.
+#### 2. Limpieza, Enriquecimiento y Transformación (`analytics/02_clean_and_transform.sql`)
+- **`clean_trades`:** parsea el JSON con `get_json_object`, castea precios y cantidades a `DECIMAL(38, 18)`, convierte de forma segura el indicador booleano `is_buyer_maker`, calcula la latencia del exchange (`event_time_ms - trade_time_ms`) y elimina duplicados mediante `ROW_NUMBER()` particionado por símbolo y `agg_trade_id`.
+- **`clean_book`:** valida precios de compra/venta y calcula `spread`, `mid_price`, `spread_bps` (en puntos base) y la ventana de minuto correspondiente.
+- **`enriched_trades`:** realiza un `LEFT JOIN` entre `clean_trades` y `static_token_metadata`, incorporando el valor nocional en USDT (`price * qty`) y el contexto de negocio de cada activo.
+- **`features_1min`:** modela los datos a granularidad de un minuto por activo cruzando métricas de trades con el libro de órdenes (`clean_book`):
+  - `trade_count`, `open_price`, `close_price`, `avg_price`, `price_change` y `price_change_pct`.
+  - `volume_qty` y `volume_usdt`.
+  - `pct_aggressive_buyers`: proporción de órdenes donde el comprador tomó liquidez (`is_buyer_maker = false`).
+  - `pct_repeated_size`: proporción de operaciones con exactamente el mismo tamaño dentro del mismo minuto, patrón típico de bots y *wash trading*.
+  - `avg_spread`, `avg_spread_bps` y `spread_change` (variación respecto al minuto previo mediante `LAG`).
+  - `anomaly_score` (escala 0 a 4): suma alertas por alta frecuencia de trades, alta repetición de tamaños, balance artificial cercano a 50/50 entre compra y venta agresiva, y alto volumen con cambio de precio casi nulo.
 
-### Verificación y Consultas
+#### 3. Consultas Analíticas Complejas y Linaje (`analytics/03_analytical_queries.sql`)
+Incluye 7 consultas analíticas listas para ejecución: top minutos más sospechosos por activo (`Q1`), tamaños de operación más repetidos (`Q2`), ventanas de alto volumen con impacto de precio casi nulo (`Q3`), tendencia horaria de anomalías (`Q4`), ranking de calidad de volumen por activo y categoría (`Q5`), relación entre spread y anomalías (`Q6`) y una consulta de linaje de extremo a extremo (`Q7`) que rastrea un mismo evento desde `raw_trades` hasta `clean_trades`, `enriched_trades` y `features_1min`.
 
-El entorno cuenta con el script automatizado `analytics/verify_hive.sh`, el cual se comunica con HiveServer2 a través del cliente Beeline para crear las tablas analíticas, verificar los conteos de registros leídos desde HDFS y calcular la tabla final de indicadores y detección de anomalías. Asimismo, es posible conectarse interactivamente por consola mediante Beeline al puerto JDBC de HiveServer2 sobre la base de datos `binance_analytics`.
+### Verificación, Ejecución Analítica y Gráficas
 
-Para la guía detallada de comandos de ejecución y especificaciones técnicas, consultar [`analytics/README.md`](analytics/README.md).
+El flujo analítico se valida con `analytics/verify_hive.sh` (creación de tablas, conteos y transformaciones vía Beeline) y se explota con `analytics/run_analysis.sh`, el cual ejecuta las consultas `Q1`–`Q7`, exporta resultados tabulares a `analytics/results/` y ejecuta `analytics/generate_charts.py` para generar las visualizaciones en `docs/charts/`.
+
+Para la guía detallada de comandos y el estado consolidado del proyecto, consultar [`analytics/README.md`](analytics/README.md) y [`docs/project_context.md`](docs/project_context.md).
 
 

@@ -63,10 +63,10 @@
    - Reemplazar el placeholder `[N] eventos en 60 segundos ([X] eventos/segundo)` en `README.md` (línea ~274) con el resultado real de `python ingestion/explore_stream.py`.
    - Opcional: generar gráfica de la prueba de carga (recibidos vs. guardados) en `docs/charts/`.
 3. **Cierre del `README.md` (Fase 9 — Polish):**
-   - Agregar **Tabla de Contenidos** al inicio del `README.md`.
+   - *(Ya hecha la Tabla de Contenidos y actualizada la sección de Hive en `README.md`.)*
    - Completar la sección **"Cómo Ejecutar el Proyecto"** agregando los pasos de Hadoop, Hive, exportación y ejecución de análisis (actualmente solo llega hasta `consumer.py`).
    - Agregar la sección de **Resultados, Hallazgos, Gráficas y Linaje de Datos** con los números reales obtenidos tras correr `./analytics/run_analysis.sh`.
-   - Corregir el typo suelto `ura` en `README.md` (~línea 207) debajo del diagrama Mermaid.
+   - Corregir el typo suelto `ura` en `README.md` (~línea 220) debajo del diagrama Mermaid.
 4. **Presentación final (30% de la calificación):**
    - Grabar video corto (o preparar demo en vivo) del failover de MongoDB.
    - Armar la historia: evento crudo → pipeline distribuido → hallazgos (*"¿es real este volumen?"*).
