@@ -34,11 +34,13 @@ Hive Metastore + PostgreSQL 15 + HiveServer2 (Tez Local Mode)
 | [`data/token_metadata.csv`](data/token_metadata.csv) | Dataset estático con metadatos públicos de los 5 pares (red, categoría, tier de capitalización, `tick_size`, `step_size`). |
 | [`export_to_hdfs.sh`](export_to_hdfs.sh) | Exporta `trades` y `book` desde MongoDB (usuario `analyst`) y sube tanto las exportaciones como el CSV estático a HDFS. |
 | [`01_create_raw_tables.sql`](01_create_raw_tables.sql) | Crea la base `binance_analytics` y las tablas externas `raw_trades`, `raw_book` y `static_token_metadata`. |
-| [`02_clean_and_transform.sql`](02_clean_and_transform.sql) | Genera `clean_trades`, `clean_book`, `enriched_trades` y `features_1min` (incluyendo `price_change`, `avg_spread_bps` y `anomaly_score`). |
+| [`02_clean_and_transform.sql`](02_clean_and_transform.sql) | Genera `clean_trades`, `clean_book`, `enriched_trades` y `features_1min` en formato columnar **Parquet (Snappy)** (incluyendo `price_change`, `avg_spread_bps` y `anomaly_score`). |
 | [`03_analytical_queries.sql`](03_analytical_queries.sql) | Batería de 7 consultas analíticas complejas (Q1–Q6) y demostración de linaje de datos de extremo a extremo (Q7). |
+| [`04_validate_wash_trading.sql`](04_validate_wash_trading.sql) | Validación controlada sin modificar datos reales: verifica que un minuto sintético de *wash trading* dispare `anomaly_score = 4/4` y uno orgánico `0/4`. |
+| [`run_pipeline.sh`](run_pipeline.sh) | Orquestador de un solo comando: valida que Mongo, HDFS y Hive estén listos y ejecuta exportación → tablas → consultas → gráficas (acepta `--validate`). |
 | [`verify_hive.sh`](verify_hive.sh) | Ejecuta `01_create_raw_tables.sql` y `02_clean_and_transform.sql` y valida conteos y muestras en Hive. |
-| [`run_analysis.sh`](run_analysis.sh) | Ejecuta las consultas analíticas, exporta resultados CSV a `analytics/results/` y dispara la generación de gráficas. |
-| [`generate_charts.py`](generate_charts.py) | Genera gráficas PNG en `docs/charts/` a partir de los CSV exportados por Hive (requiere `matplotlib`). |
+| [`run_analysis.sh`](run_analysis.sh) | Ejecuta las consultas analíticas, exporta resultados CSV a `analytics/results/` y dispara la generación de gráficas y linaje. |
+| [`generate_charts.py`](generate_charts.py) | Genera gráficas PNG en `docs/charts/` y la tabla comparativa `docs/data_lineage.md` a partir de los CSV exportados por Hive (requiere `matplotlib`). |
 
 ---
 
@@ -50,20 +52,12 @@ Asegúrate de que el clúster Hadoop (y la red `pipeline_net`) estén activos.
 docker compose -f docker-compose.hive.yml up -d --build
 ```
 
-### Paso 2: Exportar desde MongoDB y subir a HDFS (incluye dataset estático)
+### Paso 2 (Recomendado): Ejecutar todo el pipeline analítico en un solo comando
 ```bash
-./export_to_hdfs.sh
+./run_pipeline.sh --validate
 ```
 
-### Paso 3: Crear tablas RAW, limpiar, enriquecer y generar `features_1min`
-```bash
-./verify_hive.sh
-```
-
-### Paso 4: Ejecutar las 7 consultas analíticas y generar gráficas
-```bash
-./run_analysis.sh
-```
+*(También puedes ejecutar cada etapa por separado: `./export_to_hdfs.sh`, `./verify_hive.sh` y `./run_analysis.sh`.)*
 
 Para abrir una sesión interactiva en Beeline:
 ```bash

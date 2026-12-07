@@ -1,11 +1,16 @@
 USE binance_analytics;
 
+-- Formato columnar comprimido Parquet (Snappy) para capas Silver y Gold
+SET parquet.compression=SNAPPY;
+
 -- ==============================================================================
 -- 1. Limpieza y tipado de trades (deduplicando por símbolo y aggregate trade id 'a')
 -- ==============================================================================
 DROP TABLE IF EXISTS clean_trades;
 
-CREATE TABLE clean_trades AS
+CREATE TABLE clean_trades
+STORED AS PARQUET
+AS
 WITH parsed AS (
   SELECT
     get_json_object(raw_json, '$.s') AS symbol,
@@ -62,7 +67,9 @@ WHERE rn = 1;
 -- ==============================================================================
 DROP TABLE IF EXISTS clean_book;
 
-CREATE TABLE clean_book AS
+CREATE TABLE clean_book
+STORED AS PARQUET
+AS
 WITH parsed_book AS (
   SELECT
     get_json_object(raw_json, '$.s') AS symbol,
@@ -111,7 +118,9 @@ WHERE symbol IS NOT NULL
 -- ==============================================================================
 DROP TABLE IF EXISTS enriched_trades;
 
-CREATE TABLE enriched_trades AS
+CREATE TABLE enriched_trades
+STORED AS PARQUET
+AS
 SELECT
   t.symbol,
   t.agg_trade_id,
@@ -140,7 +149,9 @@ LEFT JOIN static_token_metadata m
 -- ==============================================================================
 DROP TABLE IF EXISTS features_1min;
 
-CREATE TABLE features_1min AS
+CREATE TABLE features_1min
+STORED AS PARQUET
+AS
 WITH minute_trades AS (
   SELECT
     symbol,

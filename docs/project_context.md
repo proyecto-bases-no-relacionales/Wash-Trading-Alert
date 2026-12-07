@@ -89,14 +89,8 @@ docker compose -f hadoop/docker-compose.yml up -d
 # 4. Apache Hive + Postgres Metastore
 docker compose -f analytics/docker-compose.hive.yml up -d --build
 
-# 5. Exportar MongoDB -> HDFS (incluye dataset estático)
-./analytics/export_to_hdfs.sh
-
-# 6. Crear tablas RAW, limpiar, enriquecer y transformar
-./analytics/verify_hive.sh
-
-# 7. Ejecutar las 7 consultas analíticas y generar gráficas en docs/charts/
-./analytics/run_analysis.sh
+# 5. Ejecutar todo el pipeline analítico (exportación + Hive Parquet + Q1-Q7 + gráficas + validación)
+./analytics/run_pipeline.sh --validate
 ```
 
 ---

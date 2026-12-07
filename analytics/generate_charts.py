@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Genera gráficas PNG en docs/charts/ a partir de los resultados CSV
-exportados desde Hive por analytics/run_analysis.sh (Fase 8).
+Genera gráficas PNG en docs/charts/ y la tabla comparativa de linaje en
+docs/data_lineage.md a partir de los resultados CSV exportados desde Hive
+por analytics/run_analysis.sh (Fase 8).
 """
 
 import csv
@@ -12,7 +13,8 @@ import matplotlib.pyplot as plt
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
 RESULTS_DIR = SCRIPT_DIR / "results"
-CHARTS_DIR = ROOT_DIR / "docs" / "charts"
+DOCS_DIR = ROOT_DIR / "docs"
+CHARTS_DIR = DOCS_DIR / "charts"
 CHARTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -118,10 +120,32 @@ def chart_spread_vs_anomalies(rows: list[dict[str, str]]) -> None:
     print(f"[OK] Gráfica guardada: {out}")
 
 
+def generate_lineage_markdown(rows: list[dict[str, str]]) -> None:
+    if not rows:
+        return
+    row = rows[0]
+    raw_json = row.get("layer1_raw_json", "").replace("|", "\\|")
+    md = f"""# Linaje de Datos (Data Lineage) — Evento Real End-to-End
+
+Seguimiento de una misma operación real (`{row.get("symbol", "")}`, `agg_trade_id = {row.get("agg_trade_id", "")}`) a través de las 4 capas del pipeline analítico:
+
+| Capa | Tabla / Origen | Representación del Evento |
+| :--- | :--- | :--- |
+| **1. Raw (Bronze)** | MongoDB → HDFS (`raw_trades`) | `{raw_json}` |
+| **2. Clean (Silver)** | `clean_trades` (Parquet) | `price = {row.get("layer2_clean_price", "")}`, `qty = {row.get("layer2_clean_qty", "")}`, `trade_ts = {row.get("layer2_clean_ts", "")}`, `is_buyer_maker = {row.get("layer2_clean_buyer_maker", "")}` |
+| **3. Enriched (Silver+)** | `enriched_trades` (JOIN `static_token_metadata`) | `asset = {row.get("layer3_enriched_asset", "")}`, `category = {row.get("layer3_enriched_category", "")}`, `notional_usdt = {row.get("layer3_enriched_notional_usdt", "")}` |
+| **4. Insight (Gold)** | `features_1min` (Parquet) | `window = {row.get("layer4_feature_window", "")}`, `trade_count = {row.get("layer4_trade_count", "")}`, `pct_repeated_size = {row.get("layer4_pct_repeated_size", "")}`, **`anomaly_score = {row.get("layer4_anomaly_score", "")}/4`** |
+"""
+    out = DOCS_DIR / "data_lineage.md"
+    out.write_text(md, encoding="utf-8")
+    print(f"[OK] Reporte de linaje guardado: {out}")
+
+
 def main() -> None:
     chart_volume_quality(load_csv(RESULTS_DIR / "q5_volume_quality_ranking.csv"))
     chart_hourly_anomalies(load_csv(RESULTS_DIR / "q4_hourly_anomalies.csv"))
     chart_spread_vs_anomalies(load_csv(RESULTS_DIR / "q6_spread_vs_anomalies.csv"))
+    generate_lineage_markdown(load_csv(RESULTS_DIR / "q7_data_lineage_sample.csv"))
 
 
 if __name__ == "__main__":
