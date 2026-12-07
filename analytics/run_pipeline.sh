@@ -10,7 +10,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 NAMENODE_CONTAINER=${NAMENODE_CONTAINER:-proyecto-hdfs-namenode}
-HIVE_CONTAINER=${HIVE_CONTAINER:-hive-server2}
+HIVE_CONTAINER=${HIVE_CONTAINER:-proyecto-hive-server2}
 RUN_VALIDATE=false
 
 for arg in "$@"; do
@@ -94,7 +94,7 @@ if [ "$RUN_VALIDATE" = "true" ]; then
   echo "4/4 Ejecutando validación sintética de wash trading..."
   echo "=========================================================="
   docker cp "$SCRIPT_DIR/04_validate_wash_trading.sql" "$HIVE_CONTAINER":/tmp/04_validate_wash_trading.sql
-  trap 'docker exec "$HIVE_CONTAINER" rm -f /tmp/04_validate_wash_trading.sql >/dev/null 2>&1 || true' EXIT
+  trap 'docker exec -u 0 "$HIVE_CONTAINER" rm -f /tmp/04_validate_wash_trading.sql >/dev/null 2>&1 || true' EXIT
   docker exec "$HIVE_CONTAINER" beeline \
     -u "jdbc:hive2://localhost:10000/binance_analytics" \
     -n hive -p hive \

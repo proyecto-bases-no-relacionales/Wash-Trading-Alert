@@ -13,6 +13,7 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 - [Optimización y validación de la capa de ingesta](#optimización-y-validación-de-la-capa-de-ingesta)
 - [Hadoop/HDFS — Almacenamiento distribuido](#hadoophdfs--almacenamiento-distribuido)
 - [Hive e Integración de Datos — Capa Analítica](#hive-e-integración-de-datos--capa-analítica)
+- [Análisis de Resultados, Hallazgos y Trazabilidad del Dato](#análisis-de-resultados-hallazgos-y-trazabilidad-del-dato)
 
 ## Integrantes del Equipo
 
@@ -834,8 +835,52 @@ Incluye 7 consultas analíticas listas para ejecución: top minutos más sospech
 
 ### Verificación, Ejecución Analítica y Gráficas
 
-El flujo analítico se valida con `analytics/verify_hive.sh` (creación de tablas, conteos y transformaciones vía Beeline) y se explota con `analytics/run_analysis.sh`, el cual ejecuta las consultas `Q1`–`Q7`, exporta resultados tabulares a `analytics/results/` y ejecuta `analytics/generate_charts.py` para generar las visualizaciones en `docs/charts/`.
+Todo el flujo analítico puede ejecutarse con un único orquestador (`analytics/run_pipeline.sh`), que valida la disponibilidad de MongoDB, NameNode y HiveServer2 antes de encadenar la exportación a HDFS (`analytics/export_to_hdfs.sh`), la creación de tablas RAW y capas Parquet (`analytics/verify_hive.sh`), las consultas `Q1`–`Q7` con generación de gráficas (`analytics/run_analysis.sh` y `analytics/generate_charts.py`) y la validación sintética de *wash trading* (`analytics/04_validate_wash_trading.sql`). Las capas limpias y analíticas (`clean_trades`, `clean_book`, `enriched_trades` y `features_1min`) se almacenan en formato columnar **Parquet comprimido con Snappy**, siguiendo una arquitectura Medallion (*Bronze → Silver → Gold*).
 
 Para la guía detallada de comandos y el estado consolidado del proyecto, consultar [`analytics/README.md`](analytics/README.md) y [`docs/project_context.md`](docs/project_context.md).
+
+## Análisis de Resultados, Hallazgos y Trazabilidad del Dato
+
+La ejecución integral del pipeline sobre datos reales capturados en vivo desde Binance Spot (4,647 operaciones agregadas en `trades`, 53,989 actualizaciones del libro de órdenes en `book` y 5 activos en el dataset estático `static_token_metadata`) permitió evaluar la calidad de volumen, la microestructura del spread y la presencia de patrones repetitivos en los cinco pares seleccionados.
+
+### Ranking de Calidad de Volumen y Microestructura (`Q5` y `Q6`)
+
+| Activo | Nombre | Categoría | Trades | Volumen (USDT) | % Tamaños Repetidos | Spread Prom. (bps) | Anomaly Score Prom. | Índice de Calidad (0–100) |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `SOLUSDT` | Solana | Layer 1 - Smart Contracts | 673 | 433,148.24 | 57.25% | 1.6304 | 1.667 | 58.33 |
+| `BTCUSDT` | Bitcoin | Layer 1 - Store of Value | 2,571 | 2,951,052.72 | 71.10% | 0.0194 | 2.000 | 50.00 |
+| `ETHUSDT` | Ethereum | Layer 1 - Smart Contracts | 792 | 481,994.76 | 54.26% | 0.0854 | 2.000 | 50.00 |
+| `BNBUSDT` | BNB | Exchange / Layer 1 | 450 | 98,936.06 | 57.95% | 0.2276 | 2.000 | 50.00 |
+| `XRPUSDT` | XRP | Payments / Layer 1 | 161 | 123,576.04 | 29.31% | 1.2867 | 2.000 | 50.00 |
+
+![Calidad de volumen y repetición de tamaños por activo](docs/charts/volume_quality_by_asset.png)
+
+![Spread promedio en bps frente a anomaly score por activo](docs/charts/spread_vs_anomaly.png)
+
+### Hallazgos Clave e Impacto en el Proyecto
+
+1. **Alta repetición de tamaños de orden sin manipulación confirmada (*algorithmic market making* vs. *wash trading*):**  
+   `BTCUSDT` concentró el mayor volumen operado (más de 2.95 millones de USDT) y el porcentaje más alto de operaciones con tamaño repetido dentro de un mismo minuto (71.10%, alcanzando 75.41% en el minuto más activo con 1,151 trades). Sin embargo, ningún activo superó un `anomaly_score` de 2/4 porque el precio sí mostró variación real en cada ventana (entre 0.048% y 0.081% promedio) y el flujo comprador/vendedor mantuvo direccionalidad genuina.  
+   **Impacto:** Demuestra la importancia de combinar múltiples señales en lugar de usar un umbral aislado: en mercados ultra líquidos los algoritmos legítimos repiten tamaños estándar (fracciones fijas de BTC o SOL), por lo que cruzar volumen con impacto real en el precio y balance maker/taker evita falsos positivos.
+
+2. **Relación directa entre profundidad de liquidez y spread en puntos base:**  
+   Al cruzar `clean_trades` con `clean_book` y los metadatos enriquecidos (`market_cap_tier`), los activos *Mega Cap* (`BTCUSDT` con 0.0194 bps y `ETHUSDT` con 0.0854 bps) presentan spreads órdenes de magnitud menores que los activos *Large Cap* (`XRPUSDT` con 1.2867 bps y `SOLUSDT` con 1.6304 bps).  
+   **Impacto:** Valida la utilidad de incorporar el segundo stream (`bookTicker`) y el dataset estático para contextualizar el costo real de ejecución y distinguir liquidez orgánica profunda de actividad superficial.
+
+3. **Validación controlada del detector con *wash trading* sintético (`04_validate_wash_trading.sql`):**  
+   Para comprobar que el índice compuesto detecta efectivamente manipulación cuando existe, se evaluó en modo solo lectura un escenario sintético de *wash trading* (24 operaciones en un minuto con tamaño idéntico, precio congelado con 0.0000% de cambio y balance 50/50 entre compra y venta agresiva) frente a un escenario orgánico normal (5 operaciones con tamaños y precios crecientes). El modelo asignó **`4/4 (PASS)`** al escenario manipulado y **`0/4 (PASS)`** al orgánico.  
+   **Impacto:** Confirma que la ausencia de alertas máximas (`>= 3`) en la captura real no se debe a una falla del modelo, sino a que los cinco pares de alta liquidez observados presentaron comportamiento consistente con mercado orgánico durante la ventana analizada.
+
+### Trazabilidad y Evolución del Dato (Data Lineage)
+
+Para evidenciar el ciclo de vida completo de un evento real (`BTCUSDT`, `agg_trade_id = 4156269622`) desde su ingesta cruda hasta la capa de inteligencia analítica, la consulta `Q7` rastrea el mismo registro a través de las cuatro capas (reporte completo en [`docs/data_lineage.md`](docs/data_lineage.md)):
+
+| Capa | Tabla / Origen | Representación del Evento Real |
+| :--- | :--- | :--- |
+| **1. Raw (Bronze)** | MongoDB → HDFS (`raw_trades`, `TEXTFILE`) | Documento JSON crudo con `s="BTCUSDT"`, `a=4156269622`, `p="47429.43000000"`, `q="0.00036000"`, `T=1796619177979`, `m=true` e `ingested_at="2026-12-07T04:52:57.977Z"`. |
+| **2. Clean (Silver)** | `clean_trades` (`PARQUET SNAPPY`) | Tipos normalizados y deduplicados: precio `47429.43` (`DECIMAL(38,18)`), cantidad `0.00036`, marca temporal legible `2026-12-07 04:52:57` y `is_buyer_maker = true`. |
+| **3. Enriched (Silver+)** | `enriched_trades` (`JOIN static_token_metadata`) | Contexto de negocio incorporado: activo `Bitcoin`, categoría `Layer 1 - Store of Value` y valor nocional `17.0746 USDT`. |
+| **4. Insight (Gold)** | `features_1min` (`PARQUET SNAPPY`) | Agregado en ventana `2026-12-07 04:52:00` con `trade_count = 1151`, `pct_repeated_size = 75.41%` y diagnóstico compuesto **`anomaly_score = 2/4`** (actividad algorítmica alta, sin evidencia de manipulación). |
+
 
 

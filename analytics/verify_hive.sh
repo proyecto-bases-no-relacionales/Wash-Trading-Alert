@@ -6,7 +6,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HIVE_CONTAINER=${HIVE_CONTAINER:-hive-server2}
+HIVE_CONTAINER=${HIVE_CONTAINER:-proyecto-hive-server2}
 
 # Validar que hive-server2 esté corriendo
 if ! docker ps --format '{{.Names}}' | grep -qx "$HIVE_CONTAINER"; then
@@ -18,7 +18,7 @@ fi
 # Copiar scripts SQL al contenedor para evitar problemas de /dev/stdin con Beeline
 docker cp "$SCRIPT_DIR/01_create_raw_tables.sql" "$HIVE_CONTAINER":/tmp/01_create_raw_tables.sql
 docker cp "$SCRIPT_DIR/02_clean_and_transform.sql" "$HIVE_CONTAINER":/tmp/02_clean_and_transform.sql
-trap 'docker exec "$HIVE_CONTAINER" rm -f /tmp/01_create_raw_tables.sql /tmp/02_clean_and_transform.sql >/dev/null 2>&1 || true' EXIT
+trap 'docker exec -u 0 "$HIVE_CONTAINER" rm -f /tmp/01_create_raw_tables.sql /tmp/02_clean_and_transform.sql >/dev/null 2>&1 || true' EXIT
 
 echo "=========================================================="
 echo "1. Creando tablas RAW y dataset estático en Hive..."

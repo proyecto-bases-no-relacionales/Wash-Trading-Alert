@@ -86,8 +86,8 @@ docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/trades.json /proyecto/tr
 docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/book.json /proyecto/book/
 docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/token_metadata.csv /proyecto/static/
 
-# Limpieza temporal en el NameNode
-docker exec "$NAMENODE_CONTAINER" rm -f /tmp/trades.json /tmp/book.json /tmp/token_metadata.csv
+# Limpieza temporal en el NameNode (docker cp crea archivos como root en /tmp con sticky bit)
+docker exec -u 0 "$NAMENODE_CONTAINER" rm -f /tmp/trades.json /tmp/book.json /tmp/token_metadata.csv || true
 
 echo ""
 echo "Listando contenido en HDFS:"

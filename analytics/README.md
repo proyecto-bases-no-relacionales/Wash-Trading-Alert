@@ -61,5 +61,5 @@ docker compose -f docker-compose.hive.yml up -d --build
 
 Para abrir una sesión interactiva en Beeline:
 ```bash
-docker exec -it hive-server2 beeline -u "jdbc:hive2://localhost:10000/binance_analytics" -n hive -p hive
+docker exec -it proyecto-hive-server2 beeline -u "jdbc:hive2://localhost:10000/binance_analytics" -n hive -p hive
 ```

@@ -18,12 +18,12 @@ CHARTS_DIR = DOCS_DIR / "charts"
 CHARTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def load_csv(path: Path) -> list[dict[str, str]]:
+def load_csv(path: Path, delimiter: str = ",") -> list[dict[str, str]]:
     if not path.exists():
         print(f"[SKIP] No se encontró {path}")
         return []
     with path.open("r", encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f))
+        rows = list(csv.DictReader(f, delimiter=delimiter))
     return [r for r in rows if any(v and v.strip() for v in r.values())]
 
 
@@ -106,8 +106,10 @@ def chart_spread_vs_anomalies(rows: list[dict[str, str]]) -> None:
 
     fig, ax = plt.subplots(figsize=(8.5, 5))
     ax.scatter(spread_bps, anomaly, s=sizes, color="#81B29A", edgecolors="#264653", alpha=0.85)
-    for sym, x, y in zip(symbols, spread_bps, anomaly):
-        ax.annotate(sym, (x, y), textcoords="offset points", xytext=(8, 4), fontsize=9, fontweight="bold")
+    offsets = [(10, 10), (10, -14), (10, 10), (10, 6), (10, 6)]
+    for idx, (sym, x, y) in enumerate(zip(symbols, spread_bps, anomaly)):
+        dx, dy = offsets[idx % len(offsets)]
+        ax.annotate(sym, (x, y), textcoords="offset points", xytext=(dx, dy), fontsize=9, fontweight="bold")
 
     ax.set_title("Spread Promedio (bps) vs. Anomaly Score Promedio (tamaño = trades)")
     ax.set_xlabel("Spread promedio (basis points)")
@@ -123,7 +125,9 @@ def chart_spread_vs_anomalies(rows: list[dict[str, str]]) -> None:
 def generate_lineage_markdown(rows: list[dict[str, str]]) -> None:
     if not rows:
         return
-    row = rows[0]
+    # Normalizar nombres de columnas con prefijo de tabla (ej. s.symbol -> symbol)
+    raw_row = rows[0]
+    row = {k.split(".")[-1]: v for k, v in raw_row.items() if k is not None}
     raw_json = row.get("layer1_raw_json", "").replace("|", "\\|")
     md = f"""# Linaje de Datos (Data Lineage) — Evento Real End-to-End
 
@@ -145,7 +149,11 @@ def main() -> None:
     chart_volume_quality(load_csv(RESULTS_DIR / "q5_volume_quality_ranking.csv"))
     chart_hourly_anomalies(load_csv(RESULTS_DIR / "q4_hourly_anomalies.csv"))
     chart_spread_vs_anomalies(load_csv(RESULTS_DIR / "q6_spread_vs_anomalies.csv"))
-    generate_lineage_markdown(load_csv(RESULTS_DIR / "q7_data_lineage_sample.csv"))
+    lineage_tsv = RESULTS_DIR / "q7_data_lineage_sample.tsv"
+    if lineage_tsv.exists():
+        generate_lineage_markdown(load_csv(lineage_tsv, delimiter="\t"))
+    else:
+        generate_lineage_markdown(load_csv(RESULTS_DIR / "q7_data_lineage_sample.csv"))
 
 
 if __name__ == "__main__":

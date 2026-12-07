@@ -16,4 +16,16 @@
     <name>tez.use.cluster.hadoop-libs</name>
     <value>true</value>
   </property>
+  <property>
+    <name>tez.runtime.io.sort.mb</name>
+    <value>32</value>
+  </property>
+  <property>
+    <name>tez.runtime.unordered.output.buffer.size-mb</name>
+    <value>16</value>
+  </property>
+  <property>
+    <name>tez.am.resource.memory.mb</name>
+    <value>512</value>
+  </property>
 </configuration>

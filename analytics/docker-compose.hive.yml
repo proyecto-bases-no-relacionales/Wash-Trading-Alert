@@ -1,7 +1,8 @@
 services:
   hive-metastore-db:
     image: postgres:15-alpine
-    container_name: hive-metastore-db
+    container_name: proyecto-hive-metastore-db
+    hostname: hive-metastore-db
     environment:
       POSTGRES_DB: metastore
       POSTGRES_USER: hive
@@ -22,7 +23,7 @@ services:
       context: .
       dockerfile: Dockerfile.hive
     image: proyecto-hive:4.0.0
-    container_name: hive-metastore
+    container_name: proyecto-hive-metastore
     hostname: hive-metastore
     environment:
       SERVICE_NAME: metastore
@@ -30,6 +31,7 @@ services:
       HIVE_CUSTOM_CONF_DIR: /opt/hive/custom-conf
       HADOOP_CONF_DIR: /opt/hive/conf
       TEZ_CONF_DIR: /opt/hive/conf
+      SERVICE_OPTS: "-Xmx384m"
     ports:
       - "9083:9083"
     volumes:
@@ -53,7 +55,7 @@ services:
       context: .
       dockerfile: Dockerfile.hive
     image: proyecto-hive:4.0.0
-    container_name: hive-server2
+    container_name: proyecto-hive-server2
     hostname: hive-server2
     environment:
       SERVICE_NAME: hiveserver2
@@ -62,7 +64,8 @@ services:
       HIVE_CUSTOM_CONF_DIR: /opt/hive/custom-conf
       HADOOP_CONF_DIR: /opt/hive/conf
       TEZ_CONF_DIR: /opt/hive/conf
-      SERVICE_OPTS: "-Dhive.metastore.uris=thrift://hive-metastore:9083"
+      HADOOP_HEAPSIZE: "128"
+      SERVICE_OPTS: "-Xmx768m -Dhive.metastore.uris=thrift://hive-metastore:9083"
     ports:
       - "10000:10000"
       - "10002:10002"

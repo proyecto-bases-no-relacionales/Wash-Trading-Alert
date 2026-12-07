@@ -6,7 +6,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HIVE_CONTAINER=${HIVE_CONTAINER:-hive-server2}
+HIVE_CONTAINER=${HIVE_CONTAINER:-proyecto-hive-server2}
 RESULTS_DIR="$SCRIPT_DIR/results"
 mkdir -p "$RESULTS_DIR"
 
@@ -91,7 +91,14 @@ GROUP BY symbol
 ORDER BY avg_spread_bps ASC;
 "
 
-run_csv_query "q7_data_lineage_sample" "
+echo " -> Ejecutando q7_data_lineage_sample (TSV)..."
+docker exec "$HIVE_CONTAINER" beeline \
+  -u "jdbc:hive2://localhost:10000/binance_analytics" \
+  -n hive -p hive \
+  --silent=true \
+  --showHeader=true \
+  --outputformat=tsv2 \
+  -e "
 WITH sample_event AS (
   SELECT e.symbol, e.agg_trade_id,
          FROM_UNIXTIME(CAST(FLOOR(e.trade_time_ms / 60000) * 60 AS BIGINT)) AS window_start
@@ -117,14 +124,14 @@ JOIN clean_trades c ON c.symbol = s.symbol AND c.agg_trade_id = s.agg_trade_id
 JOIN enriched_trades e ON e.symbol = s.symbol AND e.agg_trade_id = s.agg_trade_id
 JOIN features_1min f ON f.symbol = s.symbol AND f.window_start = s.window_start
 LIMIT 1;
-"
+" > "$RESULTS_DIR/q7_data_lineage_sample.tsv"
 
 echo ""
 echo "=========================================================="
 echo "2/3 Ejecutando batería completa 03_analytical_queries.sql..."
 echo "=========================================================="
 docker cp "$SCRIPT_DIR/03_analytical_queries.sql" "$HIVE_CONTAINER":/tmp/03_analytical_queries.sql
-trap 'docker exec "$HIVE_CONTAINER" rm -f /tmp/03_analytical_queries.sql >/dev/null 2>&1 || true' EXIT
+trap 'docker exec -u 0 "$HIVE_CONTAINER" rm -f /tmp/03_analytical_queries.sql >/dev/null 2>&1 || true' EXIT
 docker exec "$HIVE_CONTAINER" beeline \
   -u "jdbc:hive2://localhost:10000/binance_analytics" \
   -n hive -p hive \
@@ -136,8 +143,13 @@ echo ""
 echo "=========================================================="
 echo "3/3 Generando gráficas en docs/charts/..."
 echo "=========================================================="
-if python3 -c "import matplotlib" >/dev/null 2>&1; then
-  python3 "$SCRIPT_DIR/generate_charts.py"
+PYTHON_BIN="python3"
+if [ -x "$SCRIPT_DIR/../.venv/bin/python3" ]; then
+  PYTHON_BIN="$SCRIPT_DIR/../.venv/bin/python3"
+fi
+
+if "$PYTHON_BIN" -c "import matplotlib" >/dev/null 2>&1; then
+  "$PYTHON_BIN" "$SCRIPT_DIR/generate_charts.py"
 else
   echo "Aviso: matplotlib no está instalado. Instálalo con 'pip install matplotlib' y corre:"
   echo "  python3 analytics/generate_charts.py"
