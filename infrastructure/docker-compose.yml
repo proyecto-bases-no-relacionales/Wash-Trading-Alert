@@ -4,6 +4,9 @@
 #   - 1 mongos router: the single door your code connects to (localhost:27017)
 # Every node uses the same keyfile (infrastructure/mongo-keyfile) to authenticate
 # with the others, and clients must log in with a user and password.
+#
+# Memory governance: --wiredTigerCacheSizeGB 0.25 + Docker mem_limit per node
+# prevent the 9 mongod processes from competing for host RAM on a single laptop.
 
 x-mongo: &mongo
   image: mongo:7
@@ -12,60 +15,70 @@ x-mongo: &mongo
 services:
   cfg1:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 256m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - cfg1:/data/configdb
       - ./mongo-keyfile:/keyfile-src:ro
   cfg2:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 256m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - cfg2:/data/configdb
       - ./mongo-keyfile:/keyfile-src:ro
   cfg3:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 256m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --configsvr --replSet cfgRS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - cfg3:/data/configdb
       - ./mongo-keyfile:/keyfile-src:ro
   s1a:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 384m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - s1a:/data/db
       - ./mongo-keyfile:/keyfile-src:ro
   s1b:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 384m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - s1b:/data/db
       - ./mongo-keyfile:/keyfile-src:ro
   s1c:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 384m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard1RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - s1c:/data/db
       - ./mongo-keyfile:/keyfile-src:ro
   s2a:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 384m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - s2a:/data/db
       - ./mongo-keyfile:/keyfile-src:ro
   s2b:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 384m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - s2b:/data/db
       - ./mongo-keyfile:/keyfile-src:ro
   s2c:
     <<: *mongo
-    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
+    mem_limit: 384m
+    command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongod --shardsvr --replSet shard2RS --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.25"]
     volumes:
       - s2c:/data/db
       - ./mongo-keyfile:/keyfile-src:ro
   mongos:
     <<: *mongo
+    mem_limit: 256m
     command: ["bash", "-c", "cp /keyfile-src /etc/mongo-keyfile && chmod 400 /etc/mongo-keyfile && exec mongos --configdb cfgRS/cfg1:27017,cfg2:27017,cfg3:27017 --port 27017 --bind_ip_all --keyFile /etc/mongo-keyfile"]
     ports:
       - "27017:27017"

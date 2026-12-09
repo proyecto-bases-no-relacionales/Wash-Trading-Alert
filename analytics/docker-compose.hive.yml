@@ -3,6 +3,8 @@ services:
     image: postgres:15-alpine
     container_name: proyecto-hive-metastore-db
     hostname: hive-metastore-db
+    mem_limit: 128m
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=40"]
     environment:
       POSTGRES_DB: metastore
       POSTGRES_USER: hive
@@ -25,13 +27,14 @@ services:
     image: proyecto-hive:4.0.0
     container_name: proyecto-hive-metastore
     hostname: hive-metastore
+    mem_limit: 512m
     environment:
       SERVICE_NAME: metastore
       DB_DRIVER: postgres
       HIVE_CUSTOM_CONF_DIR: /opt/hive/custom-conf
       HADOOP_CONF_DIR: /opt/hive/conf
       TEZ_CONF_DIR: /opt/hive/conf
-      SERVICE_OPTS: "-Xmx384m"
+      SERVICE_OPTS: "-Xms128m -Xmx384m -XX:+UseG1GC"
     ports:
       - "9083:9083"
     volumes:
@@ -57,6 +60,7 @@ services:
     image: proyecto-hive:4.0.0
     container_name: proyecto-hive-server2
     hostname: hive-server2
+    mem_limit: 1024m
     environment:
       SERVICE_NAME: hiveserver2
       DB_DRIVER: postgres
@@ -65,7 +69,7 @@ services:
       HADOOP_CONF_DIR: /opt/hive/conf
       TEZ_CONF_DIR: /opt/hive/conf
       HADOOP_HEAPSIZE: "128"
-      SERVICE_OPTS: "-Xmx768m -Dhive.metastore.uris=thrift://hive-metastore:9083"
+      SERVICE_OPTS: "-Xms256m -Xmx640m -XX:+UseG1GC -Dhive.metastore.uris=thrift://hive-metastore:9083"
     ports:
       - "10000:10000"
       - "10002:10002"

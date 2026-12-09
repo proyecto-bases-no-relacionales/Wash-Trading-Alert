@@ -1,8 +1,13 @@
-﻿services:
+services:
   namenode:
     image: apache/hadoop:3.4.3
     container_name: proyecto-hdfs-namenode
     hostname: namenode
+    mem_limit: 448m
+    environment:
+      HADOOP_HEAPSIZE_MIN: 128m
+      HADOOP_HEAPSIZE_MAX: 256m
+      HDFS_NAMENODE_OPTS: "-Xms128m -Xmx256m -XX:+UseG1GC"
     command:
       - bash
       - -c
@@ -29,6 +34,11 @@
     image: apache/hadoop:3.4.3
     container_name: proyecto-hdfs-datanode-1
     hostname: proyecto-datanode-1
+    mem_limit: 384m
+    environment:
+      HADOOP_HEAPSIZE_MIN: 128m
+      HADOOP_HEAPSIZE_MAX: 256m
+      HDFS_DATANODE_OPTS: "-Xms128m -Xmx256m -XX:+UseG1GC"
     command:
       - bash
       - -c
@@ -50,6 +60,11 @@
     image: apache/hadoop:3.4.3
     container_name: proyecto-hdfs-datanode-2
     hostname: proyecto-datanode-2
+    mem_limit: 384m
+    environment:
+      HADOOP_HEAPSIZE_MIN: 128m
+      HADOOP_HEAPSIZE_MAX: 256m
+      HDFS_DATANODE_OPTS: "-Xms128m -Xmx256m -XX:+UseG1GC"
     command:
       - bash
       - -c

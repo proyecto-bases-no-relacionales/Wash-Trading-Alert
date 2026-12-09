@@ -38,6 +38,7 @@ Hive Metastore + PostgreSQL 15 + HiveServer2 (Tez Local Mode)
 | [`03_analytical_queries.sql`](03_analytical_queries.sql) | Batería de 7 consultas analíticas complejas (Q1–Q6) y demostración de linaje de datos de extremo a extremo (Q7). |
 | [`04_validate_wash_trading.sql`](04_validate_wash_trading.sql) | Validación controlada sin modificar datos reales: verifica que un minuto sintético de *wash trading* dispare `anomaly_score = 4/4` y uno orgánico `0/4`. |
 | [`run_pipeline.sh`](run_pipeline.sh) | Orquestador de un solo comando: valida que Mongo, HDFS y Hive estén listos y ejecuta exportación → tablas → consultas → gráficas (acepta `--validate`). |
+| [`demo_exam.sh`](demo_exam.sh) | Demo rápida en vivo para el examen (~20s): muestra consumo de RAM de los 16 nodos, HDFS, RBAC de MongoDB y consultas en vivo sobre Hive/Parquet. |
 | [`verify_hive.sh`](verify_hive.sh) | Ejecuta `01_create_raw_tables.sql` y `02_clean_and_transform.sql` y valida conteos y muestras en Hive. |
 | [`run_analysis.sh`](run_analysis.sh) | Ejecuta las consultas analíticas, exporta resultados CSV a `analytics/results/` y dispara la generación de gráficas y linaje. |
 | [`generate_charts.py`](generate_charts.py) | Genera gráficas PNG en `docs/charts/` y la tabla comparativa `docs/data_lineage.md` a partir de los CSV exportados por Hive (requiere `matplotlib`). |

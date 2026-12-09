@@ -50,6 +50,7 @@
 - **Orquestador de un solo comando:** `analytics/run_pipeline.sh` verifica Docker, `mongos`, `proyecto-hdfs-namenode` y espera a que `hive-server2:10000` responda antes de correr `export_to_hdfs.sh` → `verify_hive.sh` → `run_analysis.sh`.
 - **Validación sintética de *wash trading*:** `analytics/04_validate_wash_trading.sql` (activable con `--validate`) prueba en modo solo lectura un minuto sintético de *wash trading* (esperado `4/4`) vs. actividad orgánica (esperado `0/4`) sin contaminar datos reales.
 - **Linaje y gráficas automáticas:** `analytics/generate_charts.py` produce 3 gráficas PNG en `docs/charts/` y genera automáticamente la tabla comparativa de 4 capas en `docs/data_lineage.md`.
+- **Gobernanza de memoria y velocidad (apto para 1 laptop de ~4 GB RAM en Docker):** `--wiredTigerCacheSizeGB 0.25` + `mem_limit` en los 10 nodos MongoDB, `-Xmx256m` + `G1GC` en Hadoop HDFS, `-Xmx384m`/`-Xmx640m` + `hive.server2.tez.initialize.default.sessions=false` en Hive, eliminación de consultas duplicadas en `run_analysis.sh` y script rápido `./analytics/demo_exam.sh` para demostración en vivo.
 
 ---
 

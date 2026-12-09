@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Ejecución de Consultas Analíticas (Fase 8) y Generación de Gráficas
-# Exporta resultados clave en CSV y genera gráficas PNG en docs/charts/
+# Ejecución de Consultas Analíticas Q1-Q7 (Fase 8) y Generación de Gráficas
+# Optimizado: ejecuta cada consulta Q1-Q7 una sola vez (sin duplicar trabajos Tez)
 # ==============================================================================
 set -euo pipefail
 
@@ -16,24 +16,26 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$HIVE_CONTAINER"; then
   exit 1
 fi
 
-run_csv_query() {
+run_query() {
   local name="$1"
-  local sql="$2"
+  local fmt="$2"
+  local ext="$3"
+  local sql="$4"
   echo " -> Ejecutando $name..."
   docker exec "$HIVE_CONTAINER" beeline \
     -u "jdbc:hive2://localhost:10000/binance_analytics" \
     -n hive -p hive \
     --silent=true \
     --showHeader=true \
-    --outputformat=csv2 \
-    -e "$sql" > "$RESULTS_DIR/${name}.csv"
+    --outputformat="$fmt" \
+    -e "$sql" > "$RESULTS_DIR/${name}.${ext}"
 }
 
 echo "=========================================================="
-echo "1/3 Exportando resultados analíticos desde Hive..."
+echo "1/2 Ejecutando y exportando consultas analíticas Q1–Q7..."
 echo "=========================================================="
 
-run_csv_query "q1_top_suspicious_minutes" "
+run_query "q1_top_suspicious_minutes" "csv2" "csv" "
 WITH ranked AS (
   SELECT symbol, asset_name, window_start, trade_count,
          ROUND(volume_usdt, 2) AS volume_usdt,
@@ -48,7 +50,37 @@ SELECT symbol, asset_name, window_start, trade_count, volume_usdt, price_change_
 FROM ranked WHERE rn <= 5 ORDER BY symbol, anomaly_score DESC, volume_usdt DESC;
 "
 
-run_csv_query "q4_hourly_anomalies" "
+run_query "q2_most_repeated_sizes" "csv2" "csv" "
+WITH size_freq AS (
+  SELECT symbol, qty, COUNT(*) AS occurrences, SUM(notional_usdt) AS total_usdt,
+         ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY COUNT(*) DESC, SUM(notional_usdt) DESC) AS rn
+  FROM enriched_trades
+  GROUP BY symbol, qty
+)
+SELECT symbol, qty, occurrences, ROUND(total_usdt, 2) AS total_usdt
+FROM size_freq WHERE rn <= 5 ORDER BY symbol, occurrences DESC;
+"
+
+run_query "q3_high_volume_zero_price_change" "csv2" "csv" "
+WITH with_baseline AS (
+  SELECT symbol, window_start, trade_count, volume_usdt,
+         AVG(volume_usdt) OVER (PARTITION BY symbol) AS avg_symbol_volume_usdt,
+         price_change_pct, pct_repeated_size, anomaly_score
+  FROM features_1min
+)
+SELECT symbol, window_start, trade_count,
+       ROUND(volume_usdt, 2) AS volume_usdt,
+       ROUND(avg_symbol_volume_usdt, 2) AS avg_symbol_volume_usdt,
+       ROUND(volume_usdt / NULLIF(avg_symbol_volume_usdt, 0), 2) AS volume_vs_avg_ratio,
+       ROUND(price_change_pct, 5) AS price_change_pct,
+       ROUND(pct_repeated_size, 4) AS pct_repeated_size,
+       anomaly_score
+FROM with_baseline
+WHERE volume_usdt >= avg_symbol_volume_usdt AND ABS(price_change_pct) <= 0.01
+ORDER BY volume_vs_avg_ratio DESC LIMIT 20;
+"
+
+run_query "q4_hourly_anomalies" "csv2" "csv" "
 SELECT HOUR(window_start) AS hour_utc,
        COUNT(*) AS total_windows,
        SUM(trade_count) AS total_trades,
@@ -61,7 +93,7 @@ GROUP BY HOUR(window_start)
 ORDER BY hour_utc ASC;
 "
 
-run_csv_query "q5_volume_quality_ranking" "
+run_query "q5_volume_quality_ranking" "csv2" "csv" "
 SELECT symbol,
        MAX(asset_name) AS asset_name,
        MAX(category) AS category,
@@ -78,7 +110,7 @@ GROUP BY symbol
 ORDER BY volume_quality_index DESC;
 "
 
-run_csv_query "q6_spread_vs_anomalies" "
+run_query "q6_spread_vs_anomalies" "csv2" "csv" "
 SELECT symbol,
        MAX(asset_name) AS asset_name,
        ROUND(AVG(avg_spread), 6) AS avg_spread_usdt,
@@ -91,14 +123,7 @@ GROUP BY symbol
 ORDER BY avg_spread_bps ASC;
 "
 
-echo " -> Ejecutando q7_data_lineage_sample (TSV)..."
-docker exec "$HIVE_CONTAINER" beeline \
-  -u "jdbc:hive2://localhost:10000/binance_analytics" \
-  -n hive -p hive \
-  --silent=true \
-  --showHeader=true \
-  --outputformat=tsv2 \
-  -e "
+run_query "q7_data_lineage_sample" "tsv2" "tsv" "
 WITH sample_event AS (
   SELECT e.symbol, e.agg_trade_id,
          FROM_UNIXTIME(CAST(FLOOR(e.trade_time_ms / 60000) * 60 AS BIGINT)) AS window_start
@@ -124,24 +149,11 @@ JOIN clean_trades c ON c.symbol = s.symbol AND c.agg_trade_id = s.agg_trade_id
 JOIN enriched_trades e ON e.symbol = s.symbol AND e.agg_trade_id = s.agg_trade_id
 JOIN features_1min f ON f.symbol = s.symbol AND f.window_start = s.window_start
 LIMIT 1;
-" > "$RESULTS_DIR/q7_data_lineage_sample.tsv"
+"
 
 echo ""
 echo "=========================================================="
-echo "2/3 Ejecutando batería completa 03_analytical_queries.sql..."
-echo "=========================================================="
-docker cp "$SCRIPT_DIR/03_analytical_queries.sql" "$HIVE_CONTAINER":/tmp/03_analytical_queries.sql
-trap 'docker exec -u 0 "$HIVE_CONTAINER" rm -f /tmp/03_analytical_queries.sql >/dev/null 2>&1 || true' EXIT
-docker exec "$HIVE_CONTAINER" beeline \
-  -u "jdbc:hive2://localhost:10000/binance_analytics" \
-  -n hive -p hive \
-  --silent=true \
-  --outputformat=table \
-  -f /tmp/03_analytical_queries.sql
-
-echo ""
-echo "=========================================================="
-echo "3/3 Generando gráficas en docs/charts/..."
+echo "2/2 Generando gráficas (docs/charts/) y linaje (docs/data_lineage.md)..."
 echo "=========================================================="
 PYTHON_BIN="python3"
 if [ -x "$SCRIPT_DIR/../.venv/bin/python3" ]; then
@@ -156,4 +168,7 @@ else
 fi
 
 echo ""
-echo "¡Análisis completado! CSVs guardados en $RESULTS_DIR"
+echo "Resumen rápido (Q5 Ranking de Calidad de Volumen):"
+cat "$RESULTS_DIR/q5_volume_quality_ranking.csv"
+echo ""
+echo "¡Análisis completado! Resultados en $RESULTS_DIR"
