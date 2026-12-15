@@ -78,7 +78,7 @@ No ejecutar `docker compose down -v` salvo que se desee eliminar deliberadamente
 - Replicación 2 verificada con `fsck`: HEALTHY.
 - Resolución DNS de `namenode` desde `pipeline_net` verificada.
 
-## Pendiente
+## Integración Completada (MongoDB → HDFS → Hive)
 
-- Probar la exportación MongoDB → HDFS.
-- Verificar la integración con Hive.
+- Exportación automatizada desde `mongos` (usuario `analyst`) y carga en `/proyecto/trades`, `/proyecto/book` y `/proyecto/static` mediante `analytics/export_to_hdfs.sh`.
+- Tablas externas RAW y tablas analíticas Parquet en Apache Hive 4.0.0 verificadas de extremo a extremo mediante `./analytics/run_pipeline.sh --validate`.

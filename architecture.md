@@ -26,6 +26,6 @@ flowchart LR
 
 - **Binance → Consumidor:** recibe los eventos en tiempo real por WebSocket.
 - **Consumidor → mongos:** cada evento se inserta con `w: "majority"`, por lo que solo se confirma cuando la mayoría de las réplicas del shard lo tienen.
-- **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, T}` para `trades`, `{s, ingested_at}` para `book`).
+- **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, a}` para `trades`, `{s, ingested_at}` para `book`).
 - **Shards:** cada shard es un replica set de 3 nodos; si cae el primario, se elige uno nuevo automáticamente.
 - **Hadoop + Hive:** los datos se exportan a HDFS y se procesan con jobs de Hive para limpieza, enriquecimiento y transformación.

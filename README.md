@@ -38,23 +38,49 @@ Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Oto
 ```text
 proyecto-final/
 │
-├── README.md                  # Documentación general del proyecto
-├── requirements.txt           # Dependencias de Python
-├── .gitignore                 # Archivos excluidos del control de versiones
+├── README.md                              # Documentación general del proyecto
+├── architecture.md                        # Resumen del diagrama de arquitectura
+├── requirements.txt                       # Dependencias de Python
+├── .env.example                           # Plantilla de variables de entorno (RBAC)
+├── .gitignore                             # Archivos excluidos del control de versiones
 │
-├── docs/                      # Documentación adicional, diagramas y especificaciones
+├── docs/                                  # Gráficas analíticas, linaje y guía de contexto
+│   ├── charts/                            # Visualizaciones PNG generadas desde Hive (Q2–Q6)
+│   ├── data_lineage.md                    # Trazabilidad de un evento real en las 4 capas (Q7)
+│   └── project_context.md                 # Estado consolidado y contratos técnicos
 │
-├── infrastructure/            # Infraestructura distribuida de MongoDB (Etapa 2)
-│   ├── docker-compose.yml     # Configuración de los contenedores
-│   └── init-cluster.sh        # Inicialización de replica sets y sharding
+├── infrastructure/                        # Clúster distribuido MongoDB CP (Etapa 2)
+│   ├── docker-compose.yml                 # 3 config servers + 2 shards (3 nodos c/u) + mongos
+│   ├── init-cluster.sh                    # Inicialización de replica sets, sharding y RBAC
+│   └── test-access.sh                     # Demostración automatizada de control de accesos
 │
-├── ingestion/                 # Capa de ingesta de datos (Etapa 3)
-│   └── consumer.py            # WebSocket, batches, reconexión y métricas
-│   ├── prueba_continuidad.ps1 
-│   └── prueba_failover.ps1
+├── ingestion/                             # Capa de ingesta en tiempo real (Etapa 3)
+│   ├── explore_stream.py                  # Medición inicial de caudal en 60 segundos
+│   ├── consumer.py                        # WebSocket multiplexado, batches, reconexión y métricas
+│   ├── prueba_continuidad.ps1             # Auditoría de continuidad de IDs aggTrade ($setWindowFields)
+│   └── prueba_failover.ps1                # Prueba automatizada de alta disponibilidad y failover
 │
-└── analytics/                 # Procesamiento y análisis (Etapas 4 y 5)
-                               # Hadoop, HDFS, Hive y consultas analíticas
+├── hadoop/                                # Almacenamiento distribuido HDFS (Etapa 4)
+│   ├── docker-compose.yml                 # NameNode + 2 DataNodes (replicación 2, red pipeline_net)
+│   ├── config/                            # core-site.xml y hdfs-site.xml
+│   └── README.md                          # Operación y verificación de HDFS
+│
+└── analytics/                             # Capa analítica OLAP con Apache Hive 4 (Etapas 4 y 5)
+    ├── Dockerfile.hive                    # Imagen Hive 4.0.0 + driver JDBC PostgreSQL
+    ├── docker-compose.hive.yml            # PostgreSQL Metastore + Hive Metastore + HiveServer2
+    ├── conf/                              # core-site.xml, hdfs-site.xml, hive-site.xml, tez-site.xml
+    ├── data/token_metadata.csv            # Dataset estático para enriquecimiento de activos
+    ├── 01_create_raw_tables.sql           # Tablas externas RAW (Bronze) sobre HDFS
+    ├── 02_clean_and_transform.sql         # Limpieza, enriquecimiento y features_1min en Parquet
+    ├── 03_analytical_queries.sql          # 7 consultas analíticas complejas y linaje (Q1–Q7)
+    ├── 04_validate_wash_trading.sql       # Validación controlada con wash trading sintético
+    ├── export_to_hdfs.sh                  # Exportación MongoDB (analyst) → HDFS
+    ├── verify_hive.sh                     # Construcción y conteo de capas RAW y Parquet
+    ├── run_analysis.sh                    # Ejecución de Q1–Q7 y exportación de resultados
+    ├── generate_charts.py                 # Generación automática de gráficas PNG y linaje
+    ├── run_pipeline.sh                    # Orquestador integral end-to-end (--validate)
+    ├── demo_exam.sh                       # Script rápido de demostración en vivo
+    └── README.md                          # Documentación operativa del módulo analítico
 ```
 
 ## Resumen del Stream de Datos
@@ -217,9 +243,7 @@ flowchart LR
 - **Consumidor → mongos:** cada evento se inserta con `w: "majority"`, por lo que solo se confirma cuando la mayoría de las réplicas del shard lo tienen.
 - **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, a}` para `trades`, `{s, ingested_at}` para `book`).
 - **Shards:** cada shard es un replica set de 3 nodos; si cae el primario, se elige uno nuevo automáticamente.
-- **Hadoop + Hive:** los datos se exportan a HDFS y se procesan con jobs de Hive para limpieza, enriquecimiento y transformación.
-ura
-[architecture.md](https://github.com/user-attachments/files/35281298/architecture.md)
+- **Hadoop + Hive:** los datos se exportan a HDFS y se procesan con jobs de Hive para limpieza, enriquecimiento y transformación (ver detalle complementario en [`architecture.md`](architecture.md)).
 
 ### ¿Por qué MongoDB?
 
@@ -285,7 +309,7 @@ Las contraseñas se almacenan en un archivo `.env` y el keyfile se genera localm
 
 ### Exploración inicial del stream
 
-Antes de construir el pipeline, el script `ingestion/explore_stream.py` se conecta al stream combinado durante 60 segundos y mide el caudal de eventos. Resultado obtenido: **[N] eventos en 60 segundos ([X] eventos/segundo)**, lo que confirma el cumplimiento del mínimo de 1 evento por segundo.
+Antes de construir el pipeline, el script `ingestion/explore_stream.py` se conecta al stream combinado durante 60 segundos y mide el caudal de eventos. Resultado obtenido: **8,309 eventos en 60 segundos (138.5 eventos/segundo)**, lo que confirma ampliamente el cumplimiento del mínimo de 1 evento por segundo (alcanzando hasta **446.3 eventos/segundo** en horario pico durante la prueba de carga de 31 minutos).
 
 ### Consumidor
 
@@ -297,26 +321,30 @@ El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
 4. Inserta los eventos de `aggTrade` en la colección `trades` y los de `bookTicker` en la colección `book`, autenticándose como el usuario `ingestor` a través del router `mongos`.
 ## Cómo Ejecutar el Proyecto
 
-**Requisitos:** Docker Desktop, Python 3.11+ y Git.
+**Requisitos:** Docker Desktop (mínimo 4 GB de RAM asignados), Python 3.11+ y Git.
 
 1. Clonar el repositorio:
    ```bash
-   git clone https://github.com/<organizacion>/proyecto-final.git
+   git clone https://github.com/proyecto-bases-no-relacionales/proyecto-final.git
    cd proyecto-final
    ```
-2. Instalar las dependencias de Python:
+2. Crear entorno virtual e instalar las dependencias de Python:
    ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
    pip install -r requirements.txt
    ```
-3. Crear el archivo de contraseñas y editarlo:
+   *(En Windows PowerShell activar con `.venv\Scripts\Activate.ps1`.)*
+3. Crear el archivo de contraseñas a partir de la plantilla y definir credenciales seguras:
    ```bash
    cp .env.example .env
    ```
-4. Generar el keyfile del clúster:
+4. Generar el keyfile compartido del clúster MongoDB:
    ```bash
    openssl rand -base64 756 > infrastructure/mongo-keyfile
+   chmod 400 infrastructure/mongo-keyfile
    ```
-5. Levantar e inicializar el clúster (solo la primera vez):
+5. Levantar e inicializar el clúster distribuido de MongoDB (10 contenedores, ejecutar `init-cluster.sh` solo la primera vez):
    ```bash
    cd infrastructure
    docker compose up -d
@@ -324,16 +352,40 @@ El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
    ./init-cluster.sh
    cd ..
    ```
-6. Iniciar la ingesta:
+6. Iniciar la ingesta en tiempo real desde Binance Spot (dejar correr durante la ventana deseada y detener con `Ctrl + C`):
    ```bash
    python ingestion/consumer.py
    ```
-7. (Opcional) Verificar el control de accesos:
+   *(En macOS con Python instalado desde python.org sin certificados del sistema, anteponer `SSL_CERT_FILE="$(python -c 'import certifi; print(certifi.where())')"` al comando).*
+7. (Opcional) Verificar el control de accesos RBAC en MongoDB:
    ```bash
-   cd infrastructure && ./test-access.sh
+   cd infrastructure && ./test-access.sh && cd ..
    ```
+8. Levantar el clúster de almacenamiento distribuido Hadoop HDFS (NameNode + 2 DataNodes y red `pipeline_net`):
+   ```bash
+   docker compose -f hadoop/docker-compose.yml up -d
+   ```
+9. Construir y levantar la capa analítica Apache Hive 4.0.0 + PostgreSQL Metastore:
+   ```bash
+   docker compose -f analytics/docker-compose.hive.yml up -d --build
+   ```
+10. Ejecutar el pipeline analítico completo (exportación MongoDB → HDFS, tablas RAW y Parquet, consultas `Q1`–`Q7`, gráficas PNG, reporte de linaje y validación sintética de *wash trading*):
+    ```bash
+    chmod +x analytics/*.sh
+    ./analytics/run_pipeline.sh --validate
+    ```
+    Para una verificación rápida en vivo de los 16 contenedores, RBAC, HDFS y consultas sobre Hive:
+    ```bash
+    ./analytics/demo_exam.sh
+    ```
 
-Para detener el clúster: `docker compose down` (los datos se conservan). Para borrarlo por completo: `docker compose down -v`.
+Para detener todos los servicios conservando los volúmenes de datos:
+```bash
+docker compose -f analytics/docker-compose.hive.yml down
+docker compose -f hadoop/docker-compose.yml down
+docker compose -f infrastructure/docker-compose.yml down
+```
+*(Agregar `-v` únicamente si se desea eliminar todos los datos almacenados y reinicializar desde cero).*
 
 ## Optimización y validación de la capa de ingesta
 
@@ -777,7 +829,7 @@ MongoDB (binance.trades / binance.book)
     → Hive (tablas externas y consultas analíticas)
 ```
 
-La infraestructura HDFS y las pruebas de almacenamiento están completadas. La exportación de datos reales desde MongoDB y la validación integral con Hive están pendientes de la integración con los demás componentes del equipo.
+La infraestructura HDFS, la exportación automatizada desde MongoDB (`analytics/export_to_hdfs.sh`) y la integración analítica con Apache Hive están completadas y verificadas de extremo a extremo, como se documenta en las secciones siguientes.
 
 Para instrucciones y detalles adicionales, consultar [`hadoop/README.md`](hadoop/README.md).
 
@@ -789,9 +841,9 @@ La capa analítica utiliza Apache Hive 4.0.0 respaldado por PostgreSQL 15 como M
 
 - **Imagen personalizada con JDBC (`analytics/Dockerfile.hive`):** extiende `apache/hive:4.0.0` incorporando el driver JDBC oficial de PostgreSQL (`postgresql-42.7.4.jar`) en `/opt/hive/lib/`.
 - **Configuración XML (`analytics/conf/`):** incluye `core-site.xml`, `hdfs-site.xml`, `hive-site.xml` y `tez-site.xml` para conectar Hive directamente con el NameNode de HDFS (`hdfs://namenode:9000`), la base del Metastore en PostgreSQL y Apache Tez en modo local (sin requerir YARN).
-- **Hive Metastore DB:** contenedor PostgreSQL 15 (`hive-metastore-db`) con *healthcheck* que almacena de manera persistente el catálogo de esquemas, columnas y ubicaciones en HDFS.
-- **Hive Metastore Service:** servicio (`hive-metastore`) que inicializa o actualiza el esquema con `schematool` y atiende peticiones Thrift en el puerto `9083`.
-- **HiveServer2:** motor de consultas (`hive-server2`) en el puerto JDBC `10000` (e interfaz web en `10002`) conectado al Metastore y listo para consultas vía Beeline.
+- **Hive Metastore DB:** contenedor PostgreSQL 15 (`proyecto-hive-metastore-db`, alias de red `hive-metastore-db`) con *healthcheck* que almacena de manera persistente el catálogo de esquemas, columnas y ubicaciones en HDFS.
+- **Hive Metastore Service:** servicio (`proyecto-hive-metastore`, alias `hive-metastore`) que inicializa o actualiza el esquema con `schematool` y atiende peticiones Thrift en el puerto `9083`.
+- **HiveServer2:** motor de consultas (`proyecto-hive-server2`, alias `hive-server2`) en el puerto JDBC `10000` (e interfaz web en `10002`) conectado al Metastore y listo para consultas vía Beeline.
 - **Red Docker y persistencia:** conectado a la red externa `pipeline_net` (compartida con Hadoop) y respaldado por los volúmenes `hive_metastore_db` y `hive_warehouse`.
 
 La orquestación completa de este módulo se encuentra en `analytics/docker-compose.hive.yml`.
@@ -819,7 +871,7 @@ Crea la base de datos `binance_analytics` y define tablas externas sin duplicar 
 - `static_token_metadata` (`/proyecto/static`): carga metadatos públicos de los 5 pares (`BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT`, `XRPUSDT`) con activo base, red, categoría de proyecto, tier de capitalización, `tick_size` y `step_size`.
 
 #### 2. Limpieza, Enriquecimiento y Transformación (`analytics/02_clean_and_transform.sql`)
-- **`clean_trades`:** parsea el JSON con `get_json_object`, castea precios y cantidades a `DECIMAL(38, 18)`, convierte de forma segura el indicador booleano `is_buyer_maker`, calcula la latencia del exchange (`event_time_ms - trade_time_ms`) y elimina duplicados mediante `ROW_NUMBER()` particionado por símbolo y `agg_trade_id`.
+- **`clean_trades`:** parsea cada registro JSON en una sola pasada con `json_tuple`, castea precios y cantidades a `DECIMAL(24, 8)`, convierte de forma segura el indicador booleano `is_buyer_maker`, calcula la latencia del exchange (`event_time_ms - trade_time_ms`) y elimina duplicados agrupando por símbolo y `agg_trade_id` (`GROUP BY symbol, agg_trade_id`).
 - **`clean_book`:** valida precios de compra/venta y calcula `spread`, `mid_price`, `spread_bps` (en puntos base) y la ventana de minuto correspondiente.
 - **`enriched_trades`:** realiza un `LEFT JOIN` entre `clean_trades` y `static_token_metadata`, incorporando el valor nocional en USDT (`price * qty`) y el contexto de negocio de cada activo.
 - **`features_1min`:** modela los datos a granularidad de un minuto por activo cruzando métricas de trades con el libro de órdenes (`clean_book`):
@@ -855,23 +907,48 @@ La ejecución integral del pipeline sobre datos reales capturados en vivo desde 
 
 ![Calidad de volumen y repetición de tamaños por activo](docs/charts/volume_quality_by_asset.png)
 
+### Ventanas Críticas, Lotes Repetidos e Impacto Nulo en Precio (`Q1`, `Q2` y `Q3`)
+
+La consulta `Q1` identificó la ventana de minuto más sospechosa de cada par, alcanzando la alerta máxima (`4/4`) en cuatro de los cinco activos cuando confluyeron alta frecuencia transaccional, repetición elevada de tamaños, proporción cercana a 50/50 entre compradores y vendedores agresivos y variación porcentual de precio mínima:
+
+| Activo | Ventana Crítica (UTC) | Trades | Volumen (USDT) | Cambio de Precio (%) | % Comprador Agresivo | % Tamaño Repetido | Anomaly Score |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BTCUSDT` | `2026-12-15 00:10:00` | 1,016 | 1,240,078.83 | +0.00338% | 48.82% | 75.30% | **4 / 4** |
+| `ETHUSDT` | `2026-12-15 00:22:00` | 401 | 242,797.33 | +0.00939% | 45.89% | 58.10% | **4 / 4** |
+| `SOLUSDT` | `2026-12-15 00:44:00` | 103 | 118,444.94 | 0.00000% | 50.49% | 42.72% | **4 / 4** |
+| `BNBUSDT` | `2026-12-14 23:07:00` | 199 | 86,652.00 | +0.00462% | 46.23% | 58.29% | **4 / 4** |
+| `XRPUSDT` | `2026-12-14 22:46:00` | 261 | 89,579.69 | -0.08050% | 48.28% | 53.26% | **3 / 4** |
+
+De forma complementaria, la consulta `Q2` aisló las huellas exactas de fragmentación algorítmica (*order slicing*) con mayor número de ejecuciones idénticas, mientras que `Q3` detectó episodios donde el volumen por minuto superó entre **1.98x y 6.67x** el promedio histórico del propio activo con variación de precio inferior a `0.01%`:
+
+| Consulta | Activo | Hallazgo Cuantitativo Principal | Volumen Asociado (USDT) | Señal Microestructural |
+| :--- | :--- | :--- | ---: | :--- |
+| **`Q2` (Lote repetido #1)** | `BTCUSDT` | Lote exacto `0.00012000 BTC` ejecutado **13,729 veces** (`0.00036000 BTC` **9,145 veces**) | 75,207.53 (y 150,294.54) | Micro-órdenes algorítmicas de precisión fija |
+| **`Q2` (Lote repetido #1)** | `ETHUSDT` | Lote exacto `0.01500000 ETH` ejecutado **8,112 veces** (`0.00400000 ETH` **4,088 veces**) | 168,213.22 (y 22,637.26) | Cotización automatizada continua en libro |
+| **`Q2` (Otros pares)** | `BNB` / `SOL` / `XRP` | `0.012 BNB` (**1,381** veces), `0.63 SOL` (**877** veces) y `26.8 XRP` (**820** veces) | 7,204.06 / 30,723.99 / 16,406.11 | Menor recurrencia relativa frente a BTC y ETH |
+| **`Q3` (Volumen sin ΔP)** | `BTCUSDT` | Minuto `00:43 UTC`: **6.67x** su volumen promedio (1,951 trades) con cambio de **+0.00640%** | 8,665,087.37 | Absorción masiva de liquidez (`score = 3/4`) |
+| **`Q3` (Volumen sin ΔP)** | `SOLUSDT` | Minuto `23:52 UTC`: **4.41x** su volumen promedio (281 trades) con cambio de **0.00000%** | 604,695.70 | Cruce de alto volumen con precio estático (`score = 3/4`) |
+| **`Q3` (Volumen sin ΔP)** | `BNBUSDT` | Minuto `23:07 UTC`: **3.17x** su volumen promedio (199 trades) con cambio de **+0.00462%** | 86,652.00 | Coincidencia simultánea de las 4 banderas (`score = 4/4`) |
+
+![Lotes exactos más repetidos y alto volumen sin impacto en precio](docs/charts/repeated_sizes_and_zero_impact.png)
+
 ![Actividad sospechosa y anomaly score promedio por hora UTC](docs/charts/hourly_anomaly_trend.png)
 
 ![Spread promedio en bps frente a anomaly score por activo](docs/charts/spread_vs_anomaly.png)
 
 ### Hallazgos Clave e Impacto en el Proyecto
 
-1. **Concentración de actividad algorítmica repetitiva en activos de alta liquidez (`BTCUSDT`, `ETHUSDT`, `BNBUSDT`):**  
-   `BTCUSDT` y `ETHUSDT` concentraron el 87.9% del volumen total en USDT (155.34 millones de USDT) y las mayores tasas de tamaños de orden repetidos dentro de un mismo minuto (**72.28%** en Bitcoin y **66.61%** en Ethereum). En contraste, `XRPUSDT` y `SOLUSDT` registraron la menor proporción de tamaños repetidos (33.81% y 36.09%) y encabezaron el índice de calidad de volumen (54.30 y 52.13).  
-   **Impacto:** Permite distinguir entre liquidez orgánica diversificada y flujos dominados por ejecución automatizada con lotes fijos (*market makers* / bots algorítmicos), evitando evaluar la salud de un mercado únicamente por volumen bruto.
+1. **Concentración de actividad algorítmica repetitiva y micro-lotes idénticos (`Q2` y `Q5`):**  
+   `BTCUSDT` y `ETHUSDT` concentraron el 87.9% del volumen total en USDT (155.34 millones de USDT) y las mayores tasas de tamaños de orden repetidos dentro de un mismo minuto (**72.28%** en Bitcoin y **66.61%** en Ethereum), encabezadas por lotes milimétricos como `0.00012 BTC` (13,729 repeticiones) y `0.015 ETH` (8,112 repeticiones). En contraste, `XRPUSDT` y `SOLUSDT` registraron la menor proporción de tamaños repetidos (33.81% y 36.09%) y lideraron el índice de calidad de volumen (54.30 y 52.13).  
+   **Impacto:** Permite distinguir entre liquidez minorista/diversificada y flujos dominados por ejecución automatizada con lotes fijos (*market makers* / bots algorítmicos), evitando evaluar la salud de un mercado únicamente por su volumen bruto.
 
-2. **Detección de ventanas con alerta máxima (`anomaly_score >= 3`) y comportamiento horario (`Q4`):**  
-   Al extender la captura a 4 horas UTC distintas (`22:00`, `23:00`, `00:00` y `04:00`), se detectaron **127 ventanas de minuto con alerta alta (`anomaly_score >= 3`)**: 62 en la hora `00:00 UTC`, 43 en `23:00 UTC` y 22 en `22:00 UTC`, incluyendo ventanas con puntuación máxima `4/4` donde coincidieron alta frecuencia de operaciones, tamaños repetidos (>40%), equilibrio casi simétrico de compra/venta agresiva y variación de precio mínima.  
-   **Impacto:** Demuestra la capacidad del pipeline para aislar ventanas temporales específicas de riesgo para auditoría posterior, reduciendo cientos de miles de eventos crudos a alertas accionables por minuto.
+2. **Aislamiento de ventanas críticas (`Q1`), absorción sin desplazamiento de precio (`Q3`) y patrón horario (`Q4`):**  
+   Al extender la captura a 4 horas UTC distintas (`22:00`, `23:00`, `00:00` y `04:00`), se detectaron **127 ventanas de minuto con alerta alta (`anomaly_score >= 3`)** —62 en `00:00 UTC`, 43 en `23:00 UTC` y 22 en `22:00 UTC`—, destacando episodios como `BTCUSDT` a las `00:43 UTC` (8.67 millones de USDT, **6.67x** su media por minuto con solo `+0.0064%` de variación) y `SOLUSDT` a las `23:52 UTC` (**4.41x** su media con `0.0000%` de cambio).  
+   **Impacto:** Demuestra cómo la capa OLAP comprime más de 2.32 millones de eventos crudos en una lista priorizada de minutos auditables donde existe volumen extraordinario sin descubrimiento real de precios, señal clásica para vigilancia de *wash trading* o cruces preacordados.
 
 3. **Relación inversa entre capitalización/liquidez y spread del libro de órdenes (`Q6`):**  
    Al cruzar `clean_trades` con `clean_book` y los metadatos enriquecidos (`market_cap_tier`), los activos *Mega Cap* (`BTCUSDT` con **0.0231 bps** y `ETHUSDT` con **0.1155 bps**) mostraron spreads hasta 78 veces más estrechos que los activos *Large Cap* (`XRPUSDT` con 1.3623 bps y `SOLUSDT` con 1.8044 bps).  
-   **Impacto:** Confirma el valor de combinar el stream de libro de órdenes (`bookTicker`) con el dataset estático para contextualizar el costo real de ejecución y la profundidad efectiva de cada par.
+   **Impacto:** Confirma el valor de combinar el stream de libro de órdenes (`bookTicker`) con el dataset estático para contextualizar por qué ciertos pares permiten ejecutar millones de USDT con fricción mínima, diferenciando profundidad genuina del libro frente a rigidez artificial de precios.
 
 4. **Validación controlada del detector con *wash trading* sintético (`04_validate_wash_trading.sql`):**  
    Para comprobar que el índice compuesto reacciona de forma determinística ante manipulación, se evaluó en modo solo lectura un escenario sintético de *wash trading* (24 operaciones en un minuto con tamaño idéntico, precio congelado con 0.0000% de cambio y balance 50/50 entre compra y venta agresiva) frente a un escenario orgánico normal (5 operaciones con tamaños y precios crecientes). El modelo asignó **`4/4 (PASS)`** al escenario manipulado y **`0/4 (PASS)`** al orgánico.

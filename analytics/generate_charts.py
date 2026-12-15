@@ -122,6 +122,63 @@ def chart_spread_vs_anomalies(rows: list[dict[str, str]]) -> None:
     print(f"[OK] Gráfica guardada: {out}")
 
 
+def chart_repeated_and_zero_impact(
+    q2_rows: list[dict[str, str]],
+    q3_rows: list[dict[str, str]],
+) -> None:
+    if not q2_rows or not q3_rows:
+        return
+
+    # Q2: Tomar el lote exacto más repetido de cada activo
+    top_per_symbol: dict[str, dict[str, str]] = {}
+    for r in q2_rows:
+        sym = r.get("symbol", "")
+        occ = to_float(r.get("occurrences", "0"))
+        if sym and (sym not in top_per_symbol or occ > to_float(top_per_symbol[sym].get("occurrences", "0"))):
+            top_per_symbol[sym] = r
+
+    top_q2 = sorted(top_per_symbol.values(), key=lambda x: to_float(x.get("occurrences", "0")))
+    q2_labels = [f"{r['symbol']} ({r['qty'].rstrip('0').rstrip('.')})" for r in top_q2]
+    q2_occ = [to_float(r["occurrences"]) for r in top_q2]
+
+    # Q3: Top 6 ventanas de alto volumen con cambio de precio casi nulo
+    top_q3 = list(reversed(q3_rows[:6]))
+    q3_labels = [f"{r['symbol']} {r['window_start'][11:16]}" for r in top_q3]
+    q3_ratios = [to_float(r["volume_vs_avg_ratio"]) for r in top_q3]
+    q3_dp = [to_float(r["price_change_pct"]) for r in top_q3]
+    q3_colors = ["#D1495B" if int(to_float(r["anomaly_score"])) >= 4 else "#EDAE49" for r in top_q3]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.8))
+
+    bars1 = ax1.barh(q2_labels, q2_occ, color="#457B9D")
+    ax1.set_title("Q2: Lote Exacto Más Repetido por Activo")
+    ax1.set_xlabel("Ejecuciones con tamaño idéntico")
+    ax1.set_xlim(0, max(q2_occ) * 1.24)
+    ax1.grid(axis="x", linestyle="--", alpha=0.4)
+    for bar, val in zip(bars1, q2_occ):
+        ax1.text(val + max(q2_occ) * 0.02, bar.get_y() + bar.get_height() / 2, f"{int(val):,}", va="center", fontsize=9)
+
+    bars2 = ax2.barh(q3_labels, q3_ratios, color=q3_colors)
+    ax2.set_title("Q3: Alto Volumen con Impacto de Precio Casi Nulo")
+    ax2.set_xlabel("Múltiplo del volumen promedio por minuto (rojo=score 4/4, ámbar=3/4)")
+    ax2.set_xlim(0, max(q3_ratios) * 1.48)
+    ax2.grid(axis="x", linestyle="--", alpha=0.4)
+    for bar, ratio, dp in zip(bars2, q3_ratios, q3_dp):
+        ax2.text(
+            ratio + max(q3_ratios) * 0.02,
+            bar.get_y() + bar.get_height() / 2,
+            f"{ratio:.2f}x (ΔP {dp:+.4f}%)",
+            va="center",
+            fontsize=8.5,
+        )
+
+    fig.tight_layout()
+    out = CHARTS_DIR / "repeated_sizes_and_zero_impact.png"
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+    print(f"[OK] Gráfica guardada: {out}")
+
+
 def generate_lineage_markdown(rows: list[dict[str, str]]) -> None:
     if not rows:
         return
@@ -149,6 +206,10 @@ def main() -> None:
     chart_volume_quality(load_csv(RESULTS_DIR / "q5_volume_quality_ranking.csv"))
     chart_hourly_anomalies(load_csv(RESULTS_DIR / "q4_hourly_anomalies.csv"))
     chart_spread_vs_anomalies(load_csv(RESULTS_DIR / "q6_spread_vs_anomalies.csv"))
+    chart_repeated_and_zero_impact(
+        load_csv(RESULTS_DIR / "q2_most_repeated_sizes.csv"),
+        load_csv(RESULTS_DIR / "q3_high_volume_zero_price_change.csv"),
+    )
     lineage_tsv = RESULTS_DIR / "q7_data_lineage_sample.tsv"
     if lineage_tsv.exists():
         generate_lineage_markdown(load_csv(lineage_tsv, delimiter="\t"))

@@ -1,3 +1,5 @@
 websockets
 pymongo
 python-dotenv
+matplotlib
+certifi
