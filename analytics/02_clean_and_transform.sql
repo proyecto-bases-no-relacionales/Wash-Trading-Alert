@@ -13,18 +13,20 @@ STORED AS PARQUET
 AS
 WITH parsed AS (
   SELECT
-    get_json_object(raw_json, '$.s') AS symbol,
-    CAST(get_json_object(raw_json, '$.a') AS BIGINT) AS agg_trade_id,
-    CAST(get_json_object(raw_json, '$.p') AS DECIMAL(38, 18)) AS price,
-    CAST(get_json_object(raw_json, '$.q') AS DECIMAL(38, 18)) AS qty,
-    CAST(get_json_object(raw_json, '$.T') AS BIGINT) AS trade_time_ms,
-    CAST(get_json_object(raw_json, '$.E') AS BIGINT) AS event_time_ms,
+    jt.symbol AS symbol,
+    CAST(jt.agg_trade_id_str AS BIGINT) AS agg_trade_id,
+    CAST(jt.price_str AS DECIMAL(24, 8)) AS price,
+    CAST(jt.qty_str AS DECIMAL(24, 8)) AS qty,
+    CAST(jt.trade_time_str AS BIGINT) AS trade_time_ms,
+    CAST(jt.event_time_str AS BIGINT) AS event_time_ms,
     CASE
-      WHEN LOWER(get_json_object(raw_json, '$.m')) = 'true' THEN TRUE
-      WHEN LOWER(get_json_object(raw_json, '$.m')) = 'false' THEN FALSE
+      WHEN LOWER(jt.is_buyer_maker_str) = 'true' THEN TRUE
+      WHEN LOWER(jt.is_buyer_maker_str) = 'false' THEN FALSE
       ELSE NULL
     END AS is_buyer_maker
   FROM raw_trades
+  LATERAL VIEW json_tuple(raw_json, 's', 'a', 'p', 'q', 'T', 'E', 'm') jt AS
+    symbol, agg_trade_id_str, price_str, qty_str, trade_time_str, event_time_str, is_buyer_maker_str
   WHERE raw_json IS NOT NULL
 ),
 filtered AS (
@@ -39,12 +41,15 @@ filtered AS (
 ),
 dedup AS (
   SELECT
-    *,
-    ROW_NUMBER() OVER (
-      PARTITION BY symbol, agg_trade_id
-      ORDER BY COALESCE(event_time_ms, trade_time_ms) ASC
-    ) AS rn
+    symbol,
+    agg_trade_id,
+    MIN(price) AS price,
+    MIN(qty) AS qty,
+    MIN(trade_time_ms) AS trade_time_ms,
+    MIN(event_time_ms) AS event_time_ms,
+    MIN(is_buyer_maker) AS is_buyer_maker
   FROM filtered
+  GROUP BY symbol, agg_trade_id
 )
 SELECT
   symbol,
@@ -59,8 +64,7 @@ SELECT
   END AS exchange_latency_ms,
   FROM_UNIXTIME(CAST(trade_time_ms / 1000 AS BIGINT)) AS trade_ts,
   is_buyer_maker
-FROM dedup
-WHERE rn = 1;
+FROM dedup;
 
 -- ==============================================================================
 -- 2. Limpieza de book, cálculo de spread (ask - bid) y ventana de minuto
@@ -72,18 +76,20 @@ STORED AS PARQUET
 AS
 WITH parsed_book AS (
   SELECT
-    get_json_object(raw_json, '$.s') AS symbol,
-    CAST(get_json_object(raw_json, '$.u') AS BIGINT) AS update_id,
-    CAST(get_json_object(raw_json, '$.b') AS DECIMAL(38, 18)) AS best_bid,
-    CAST(get_json_object(raw_json, '$.B') AS DECIMAL(38, 18)) AS best_bid_qty,
-    CAST(get_json_object(raw_json, '$.a') AS DECIMAL(38, 18)) AS best_ask,
-    CAST(get_json_object(raw_json, '$.A') AS DECIMAL(38, 18)) AS best_ask_qty,
+    jb.symbol AS symbol,
+    CAST(jb.update_id_str AS BIGINT) AS update_id,
+    CAST(jb.best_bid_str AS DECIMAL(24, 8)) AS best_bid,
+    CAST(jb.best_bid_qty_str AS DECIMAL(24, 8)) AS best_bid_qty,
+    CAST(jb.best_ask_str AS DECIMAL(24, 8)) AS best_ask,
+    CAST(jb.best_ask_qty_str AS DECIMAL(24, 8)) AS best_ask_qty,
     regexp_extract(
-      get_json_object(raw_json, '$.ingested_at'),
+      jb.ingested_at_raw,
       '([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})',
       1
     ) AS ingested_min_iso
   FROM raw_book
+  LATERAL VIEW json_tuple(raw_json, 's', 'u', 'b', 'B', 'a', 'A', 'ingested_at') jb AS
+    symbol, update_id_str, best_bid_str, best_bid_qty_str, best_ask_str, best_ask_qty_str, ingested_at_raw
   WHERE raw_json IS NOT NULL
 )
 SELECT

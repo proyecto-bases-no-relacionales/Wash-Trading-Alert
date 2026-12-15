@@ -60,7 +60,7 @@ services:
     image: proyecto-hive:4.0.0
     container_name: proyecto-hive-server2
     hostname: hive-server2
-    mem_limit: 1024m
+    mem_limit: 1408m
     environment:
       SERVICE_NAME: hiveserver2
       DB_DRIVER: postgres
@@ -69,7 +69,7 @@ services:
       HADOOP_CONF_DIR: /opt/hive/conf
       TEZ_CONF_DIR: /opt/hive/conf
       HADOOP_HEAPSIZE: "128"
-      SERVICE_OPTS: "-Xms256m -Xmx640m -XX:+UseG1GC -Dhive.metastore.uris=thrift://hive-metastore:9083"
+      SERVICE_OPTS: "-Xms192m -Xmx768m -XX:+UseG1GC -Dhive.metastore.uris=thrift://hive-metastore:9083"
     ports:
       - "10000:10000"
       - "10002:10002"

@@ -55,7 +55,7 @@ fi
 
 echo "Esperando a que HiveServer2 acepte conexiones en el puerto 10000..."
 READY=false
-for _ in $(seq 1 18); do
+for _ in $(seq 1 30); do
   if docker exec "$HIVE_CONTAINER" bash -c 'exec 3<>/dev/tcp/localhost/10000' >/dev/null 2>&1; then
     READY=true
     break
@@ -64,7 +64,7 @@ for _ in $(seq 1 18); do
 done
 
 if [ "$READY" != "true" ]; then
-  echo "Error: HiveServer2 no respondió en el puerto 10000 tras 90 segundos."
+  echo "Error: HiveServer2 no respondió en el puerto 10000 tras 150 segundos."
   echo "Revisa logs con: docker logs $HIVE_CONTAINER --tail 50"
   exit 1
 fi
@@ -75,6 +75,26 @@ echo "=========================================================="
 echo "1/4 Exportando MongoDB + dataset estático hacia HDFS..."
 echo "=========================================================="
 "$SCRIPT_DIR/export_to_hdfs.sh"
+
+# En equipos con poca RAM en Docker (<5.5 GiB), detener temporalmente MongoDB
+# tras exportar libera ~1.1 GiB para Hive/Tez y se reactiva al terminar.
+DOCKER_MEM_BYTES=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo "0")
+MONGO_PAUSED=false
+restore_mongo() {
+  if [ "$MONGO_PAUSED" = "true" ]; then
+    echo ""
+    echo "Reactivando clúster MongoDB..."
+    docker compose -f "$ROOT_DIR/infrastructure/docker-compose.yml" start >/dev/null
+  fi
+}
+trap restore_mongo EXIT
+
+if [ "$DOCKER_MEM_BYTES" -gt 0 ] && [ "$DOCKER_MEM_BYTES" -lt 5905580032 ]; then
+  echo ""
+  echo "Memoria Docker < 5.5 GiB detectada: pausando MongoDB temporalmente para Hive..."
+  docker compose -f "$ROOT_DIR/infrastructure/docker-compose.yml" stop
+  MONGO_PAUSED=true
+fi
 
 echo ""
 echo "=========================================================="
@@ -94,13 +114,13 @@ if [ "$RUN_VALIDATE" = "true" ]; then
   echo "4/4 Ejecutando validación sintética de wash trading..."
   echo "=========================================================="
   docker cp "$SCRIPT_DIR/04_validate_wash_trading.sql" "$HIVE_CONTAINER":/tmp/04_validate_wash_trading.sql
-  trap 'docker exec -u 0 "$HIVE_CONTAINER" rm -f /tmp/04_validate_wash_trading.sql >/dev/null 2>&1 || true' EXIT
-  docker exec "$HIVE_CONTAINER" beeline \
+  docker exec -e HADOOP_CLIENT_OPTS="-Xmx128m" "$HIVE_CONTAINER" beeline \
     -u "jdbc:hive2://localhost:10000/binance_analytics" \
     -n hive -p hive \
     --silent=true \
     --outputformat=table \
     -f /tmp/04_validate_wash_trading.sql
+  docker exec -u 0 "$HIVE_CONTAINER" rm -f /tmp/04_validate_wash_trading.sql >/dev/null 2>&1 || true
 fi
 
 echo ""

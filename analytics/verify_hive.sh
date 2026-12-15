@@ -21,17 +21,18 @@ trap 'rm -f "$TMP_RAW" "$TMP_TRF"; docker exec -u 0 "$HIVE_CONTAINER" rm -f /tmp
 cat "$SCRIPT_DIR/01_create_raw_tables.sql" > "$TMP_RAW"
 cat <<'EOF' >> "$TMP_RAW"
 
-SELECT 'raw_trades' AS tabla, COUNT(*) AS total_registros FROM raw_trades
-UNION ALL
-SELECT 'raw_book' AS tabla, COUNT(*) AS total_registros FROM raw_book
-UNION ALL
 SELECT 'static_token_metadata' AS tabla, COUNT(*) AS total_registros FROM static_token_metadata;
-
 SELECT * FROM raw_trades LIMIT 5;
 EOF
 
 cat "$SCRIPT_DIR/02_clean_and_transform.sql" > "$TMP_TRF"
 cat <<'EOF' >> "$TMP_TRF"
+
+SELECT 'clean_trades' AS tabla, COUNT(*) AS total_registros FROM clean_trades
+UNION ALL
+SELECT 'clean_book' AS tabla, COUNT(*) AS total_registros FROM clean_book
+UNION ALL
+SELECT 'features_1min' AS tabla, COUNT(*) AS total_registros FROM features_1min;
 
 SELECT symbol, category, window_start, trade_count, ROUND(volume_usdt, 2) AS volume_usdt,
        ROUND(price_change_pct, 4) AS price_change_pct, ROUND(avg_spread_bps, 4) AS avg_spread_bps,
@@ -41,13 +42,14 @@ ORDER BY anomaly_score DESC, window_start DESC
 LIMIT 10;
 EOF
 
+chmod 644 "$TMP_RAW" "$TMP_TRF"
 docker cp "$TMP_RAW" "$HIVE_CONTAINER":/tmp/verify_raw.sql
 docker cp "$TMP_TRF" "$HIVE_CONTAINER":/tmp/verify_transform.sql
 
 echo "=========================================================="
 echo "1/2 Creando tablas RAW + verificando conteos y muestra..."
 echo "=========================================================="
-docker exec "$HIVE_CONTAINER" beeline \
+docker exec -e HADOOP_CLIENT_OPTS="-Xmx128m" "$HIVE_CONTAINER" beeline \
   -u "jdbc:hive2://localhost:10000/default" -n hive -p hive \
   --silent=true --outputformat=table \
   -f /tmp/verify_raw.sql
@@ -56,7 +58,7 @@ echo ""
 echo "=========================================================="
 echo "2/2 Ejecutando limpieza, enriquecimiento, Parquet y preview..."
 echo "=========================================================="
-docker exec "$HIVE_CONTAINER" beeline \
+docker exec -e HADOOP_CLIENT_OPTS="-Xmx128m" "$HIVE_CONTAINER" beeline \
   -u "jdbc:hive2://localhost:10000/binance_analytics" -n hive -p hive \
   --silent=true --outputformat=table \
   -f /tmp/verify_transform.sql

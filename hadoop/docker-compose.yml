@@ -3,7 +3,7 @@ services:
     image: apache/hadoop:3.4.3
     container_name: proyecto-hdfs-namenode
     hostname: namenode
-    mem_limit: 448m
+    mem_limit: 640m
     environment:
       HADOOP_HEAPSIZE_MIN: 128m
       HADOOP_HEAPSIZE_MAX: 256m

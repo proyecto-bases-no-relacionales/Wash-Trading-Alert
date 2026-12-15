@@ -841,46 +841,51 @@ Para la guía detallada de comandos y el estado consolidado del proyecto, consul
 
 ## Análisis de Resultados, Hallazgos y Trazabilidad del Dato
 
-La ejecución integral del pipeline sobre datos reales capturados en vivo desde Binance Spot (4,647 operaciones agregadas en `trades`, 53,989 actualizaciones del libro de órdenes en `book` y 5 activos en el dataset estático `static_token_metadata`) permitió evaluar la calidad de volumen, la microestructura del spread y la presencia de patrones repetitivos en los cinco pares seleccionados.
+La ejecución integral del pipeline sobre datos reales capturados en vivo desde Binance Spot (**191,601 operaciones agregadas** en `trades`, **2,137,881 actualizaciones del libro de órdenes** en `book` —más de **2.32 millones de eventos**— a lo largo de **94 minutos** y 4 horas UTC distintas, más 5 activos en `static_token_metadata`) permitió evaluar la calidad de volumen (~176.77 millones de USDT analizados), la microestructura del spread y la presencia de patrones repetitivos en los cinco pares seleccionados.
 
 ### Ranking de Calidad de Volumen y Microestructura (`Q5` y `Q6`)
 
-| Activo | Nombre | Categoría | Trades | Volumen (USDT) | % Tamaños Repetidos | Spread Prom. (bps) | Anomaly Score Prom. | Índice de Calidad (0–100) |
-| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `SOLUSDT` | Solana | Layer 1 - Smart Contracts | 673 | 433,148.24 | 57.25% | 1.6304 | 1.667 | 58.33 |
-| `BTCUSDT` | Bitcoin | Layer 1 - Store of Value | 2,571 | 2,951,052.72 | 71.10% | 0.0194 | 2.000 | 50.00 |
-| `ETHUSDT` | Ethereum | Layer 1 - Smart Contracts | 792 | 481,994.76 | 54.26% | 0.0854 | 2.000 | 50.00 |
-| `BNBUSDT` | BNB | Exchange / Layer 1 | 450 | 98,936.06 | 57.95% | 0.2276 | 2.000 | 50.00 |
-| `XRPUSDT` | XRP | Payments / Layer 1 | 161 | 123,576.04 | 29.31% | 1.2867 | 2.000 | 50.00 |
+| Activo | Nombre | Categoría | Minutos | Trades | Volumen (USDT) | % Tamaños Repetidos | Spread Prom. (bps) | % Min. Sospechosos | Índice de Calidad (0–100) |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `XRPUSDT` | XRP | Payments / Layer 1 | 93 | 8,050 | 6,013,574.71 | 33.81% | 1.3623 | 17.20% | 54.30 |
+| `SOLUSDT` | Solana | Layer 1 - Smart Contracts | 94 | 12,792 | 12,876,025.04 | 36.09% | 1.8044 | 19.15% | 52.13 |
+| `BTCUSDT` | Bitcoin | Layer 1 - Store of Value | 94 | 100,281 | 122,101,606.34 | 72.28% | 0.0231 | 30.85% | 41.49 |
+| `ETHUSDT` | Ethereum | Layer 1 - Smart Contracts | 94 | 59,488 | 33,239,937.34 | 66.61% | 0.1155 | 30.85% | 41.49 |
+| `BNBUSDT` | BNB | Exchange / Layer 1 | 93 | 10,990 | 2,542,973.77 | 56.57% | 0.3132 | 37.63% | 40.05 |
 
 ![Calidad de volumen y repetición de tamaños por activo](docs/charts/volume_quality_by_asset.png)
+
+![Actividad sospechosa y anomaly score promedio por hora UTC](docs/charts/hourly_anomaly_trend.png)
 
 ![Spread promedio en bps frente a anomaly score por activo](docs/charts/spread_vs_anomaly.png)
 
 ### Hallazgos Clave e Impacto en el Proyecto
 
-1. **Alta repetición de tamaños de orden sin manipulación confirmada (*algorithmic market making* vs. *wash trading*):**  
-   `BTCUSDT` concentró el mayor volumen operado (más de 2.95 millones de USDT) y el porcentaje más alto de operaciones con tamaño repetido dentro de un mismo minuto (71.10%, alcanzando 75.41% en el minuto más activo con 1,151 trades). Sin embargo, ningún activo superó un `anomaly_score` de 2/4 porque el precio sí mostró variación real en cada ventana (entre 0.048% y 0.081% promedio) y el flujo comprador/vendedor mantuvo direccionalidad genuina.  
-   **Impacto:** Demuestra la importancia de combinar múltiples señales en lugar de usar un umbral aislado: en mercados ultra líquidos los algoritmos legítimos repiten tamaños estándar (fracciones fijas de BTC o SOL), por lo que cruzar volumen con impacto real en el precio y balance maker/taker evita falsos positivos.
+1. **Concentración de actividad algorítmica repetitiva en activos de alta liquidez (`BTCUSDT`, `ETHUSDT`, `BNBUSDT`):**  
+   `BTCUSDT` y `ETHUSDT` concentraron el 87.9% del volumen total en USDT (155.34 millones de USDT) y las mayores tasas de tamaños de orden repetidos dentro de un mismo minuto (**72.28%** en Bitcoin y **66.61%** en Ethereum). En contraste, `XRPUSDT` y `SOLUSDT` registraron la menor proporción de tamaños repetidos (33.81% y 36.09%) y encabezaron el índice de calidad de volumen (54.30 y 52.13).  
+   **Impacto:** Permite distinguir entre liquidez orgánica diversificada y flujos dominados por ejecución automatizada con lotes fijos (*market makers* / bots algorítmicos), evitando evaluar la salud de un mercado únicamente por volumen bruto.
 
-2. **Relación directa entre profundidad de liquidez y spread en puntos base:**  
-   Al cruzar `clean_trades` con `clean_book` y los metadatos enriquecidos (`market_cap_tier`), los activos *Mega Cap* (`BTCUSDT` con 0.0194 bps y `ETHUSDT` con 0.0854 bps) presentan spreads órdenes de magnitud menores que los activos *Large Cap* (`XRPUSDT` con 1.2867 bps y `SOLUSDT` con 1.6304 bps).  
-   **Impacto:** Valida la utilidad de incorporar el segundo stream (`bookTicker`) y el dataset estático para contextualizar el costo real de ejecución y distinguir liquidez orgánica profunda de actividad superficial.
+2. **Detección de ventanas con alerta máxima (`anomaly_score >= 3`) y comportamiento horario (`Q4`):**  
+   Al extender la captura a 4 horas UTC distintas (`22:00`, `23:00`, `00:00` y `04:00`), se detectaron **127 ventanas de minuto con alerta alta (`anomaly_score >= 3`)**: 62 en la hora `00:00 UTC`, 43 en `23:00 UTC` y 22 en `22:00 UTC`, incluyendo ventanas con puntuación máxima `4/4` donde coincidieron alta frecuencia de operaciones, tamaños repetidos (>40%), equilibrio casi simétrico de compra/venta agresiva y variación de precio mínima.  
+   **Impacto:** Demuestra la capacidad del pipeline para aislar ventanas temporales específicas de riesgo para auditoría posterior, reduciendo cientos de miles de eventos crudos a alertas accionables por minuto.
 
-3. **Validación controlada del detector con *wash trading* sintético (`04_validate_wash_trading.sql`):**  
-   Para comprobar que el índice compuesto detecta efectivamente manipulación cuando existe, se evaluó en modo solo lectura un escenario sintético de *wash trading* (24 operaciones en un minuto con tamaño idéntico, precio congelado con 0.0000% de cambio y balance 50/50 entre compra y venta agresiva) frente a un escenario orgánico normal (5 operaciones con tamaños y precios crecientes). El modelo asignó **`4/4 (PASS)`** al escenario manipulado y **`0/4 (PASS)`** al orgánico.  
-   **Impacto:** Confirma que la ausencia de alertas máximas (`>= 3`) en la captura real no se debe a una falla del modelo, sino a que los cinco pares de alta liquidez observados presentaron comportamiento consistente con mercado orgánico durante la ventana analizada.
+3. **Relación inversa entre capitalización/liquidez y spread del libro de órdenes (`Q6`):**  
+   Al cruzar `clean_trades` con `clean_book` y los metadatos enriquecidos (`market_cap_tier`), los activos *Mega Cap* (`BTCUSDT` con **0.0231 bps** y `ETHUSDT` con **0.1155 bps**) mostraron spreads hasta 78 veces más estrechos que los activos *Large Cap* (`XRPUSDT` con 1.3623 bps y `SOLUSDT` con 1.8044 bps).  
+   **Impacto:** Confirma el valor de combinar el stream de libro de órdenes (`bookTicker`) con el dataset estático para contextualizar el costo real de ejecución y la profundidad efectiva de cada par.
+
+4. **Validación controlada del detector con *wash trading* sintético (`04_validate_wash_trading.sql`):**  
+   Para comprobar que el índice compuesto reacciona de forma determinística ante manipulación, se evaluó en modo solo lectura un escenario sintético de *wash trading* (24 operaciones en un minuto con tamaño idéntico, precio congelado con 0.0000% de cambio y balance 50/50 entre compra y venta agresiva) frente a un escenario orgánico normal (5 operaciones con tamaños y precios crecientes). El modelo asignó **`4/4 (PASS)`** al escenario manipulado y **`0/4 (PASS)`** al orgánico.
 
 ### Trazabilidad y Evolución del Dato (Data Lineage)
 
-Para evidenciar el ciclo de vida completo de un evento real (`BTCUSDT`, `agg_trade_id = 4156269622`) desde su ingesta cruda hasta la capa de inteligencia analítica, la consulta `Q7` rastrea el mismo registro a través de las cuatro capas (reporte completo en [`docs/data_lineage.md`](docs/data_lineage.md)):
+Para evidenciar el ciclo de vida completo de un evento real (`SOLUSDT`, `agg_trade_id = 690491698`) desde su ingesta cruda hasta la capa de inteligencia analítica, la consulta `Q7` rastrea el mismo registro a través de las cuatro capas (reporte completo en [`docs/data_lineage.md`](docs/data_lineage.md)):
 
 | Capa | Tabla / Origen | Representación del Evento Real |
 | :--- | :--- | :--- |
-| **1. Raw (Bronze)** | MongoDB → HDFS (`raw_trades`, `TEXTFILE`) | Documento JSON crudo con `s="BTCUSDT"`, `a=4156269622`, `p="47429.43000000"`, `q="0.00036000"`, `T=1796619177979`, `m=true` e `ingested_at="2026-12-07T04:52:57.977Z"`. |
-| **2. Clean (Silver)** | `clean_trades` (`PARQUET SNAPPY`) | Tipos normalizados y deduplicados: precio `47429.43` (`DECIMAL(38,18)`), cantidad `0.00036`, marca temporal legible `2026-12-07 04:52:57` y `is_buyer_maker = true`. |
-| **3. Enriched (Silver+)** | `enriched_trades` (`JOIN static_token_metadata`) | Contexto de negocio incorporado: activo `Bitcoin`, categoría `Layer 1 - Store of Value` y valor nocional `17.0746 USDT`. |
-| **4. Insight (Gold)** | `features_1min` (`PARQUET SNAPPY`) | Agregado en ventana `2026-12-07 04:52:00` con `trade_count = 1151`, `pct_repeated_size = 75.41%` y diagnóstico compuesto **`anomaly_score = 2/4`** (actividad algorítmica alta, sin evidencia de manipulación). |
+| **1. Raw (Bronze)** | MongoDB → HDFS (`raw_trades`, `TEXTFILE`) | Documento JSON crudo con `s="SOLUSDT"`, `a=690491698`, `p="55.80000000"`, `q="0.46500000"`, `T=1797295499902`, `m=false` e `ingested_at="2026-12-15T00:44:59.844Z"`. |
+| **2. Clean (Silver)** | `clean_trades` (`PARQUET SNAPPY`) | Tipos normalizados y deduplicados: precio `55.80` (`DECIMAL(24,8)`), cantidad `0.465`, marca temporal legible `2026-12-15 00:44:59` y `is_buyer_maker = false`. |
+| **3. Enriched (Silver+)** | `enriched_trades` (`JOIN static_token_metadata`) | Contexto de negocio incorporado: activo `Solana`, categoría `Layer 1 - Smart Contracts` y valor nocional `25.9470 USDT`. |
+| **4. Insight (Gold)** | `features_1min` (`PARQUET SNAPPY`) | Agregado en ventana `2026-12-15 00:44:00` con `trade_count = 103`, `pct_repeated_size = 42.72%` y diagnóstico compuesto **`anomaly_score = 4/4`**. |
 
 
 

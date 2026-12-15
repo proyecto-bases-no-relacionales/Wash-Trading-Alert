@@ -22,7 +22,7 @@ run_query() {
   local ext="$3"
   local sql="$4"
   echo " -> Ejecutando $name..."
-  docker exec "$HIVE_CONTAINER" beeline \
+  docker exec -e HADOOP_CLIENT_OPTS="-Xmx128m" "$HIVE_CONTAINER" beeline \
     -u "jdbc:hive2://localhost:10000/binance_analytics" \
     -n hive -p hive \
     --silent=true \

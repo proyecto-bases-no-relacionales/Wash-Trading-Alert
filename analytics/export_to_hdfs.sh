@@ -68,7 +68,7 @@ echo ""
 echo "=========================================================="
 echo "2/4 Creando directorios destino en HDFS..."
 echo "=========================================================="
-docker exec "$NAMENODE_CONTAINER" hdfs dfs -mkdir -p /proyecto/trades /proyecto/book /proyecto/static
+docker exec -e HADOOP_HEAPSIZE_MAX=128m "$NAMENODE_CONTAINER" hdfs dfs -mkdir -p /proyecto/trades /proyecto/book /proyecto/static
 
 echo ""
 echo "=========================================================="
@@ -82,16 +82,16 @@ echo ""
 echo "=========================================================="
 echo "4/4 Cargando archivos a HDFS (/proyecto/trades, /book y /static)..."
 echo "=========================================================="
-docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/trades.json /proyecto/trades/
-docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/book.json /proyecto/book/
-docker exec "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/token_metadata.csv /proyecto/static/
+docker exec -e HADOOP_HEAPSIZE_MAX=128m "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/trades.json /proyecto/trades/
+docker exec -e HADOOP_HEAPSIZE_MAX=128m "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/book.json /proyecto/book/
+docker exec -e HADOOP_HEAPSIZE_MAX=128m "$NAMENODE_CONTAINER" hdfs dfs -put -f /tmp/token_metadata.csv /proyecto/static/
 
 # Limpieza temporal en el NameNode (docker cp crea archivos como root en /tmp con sticky bit)
 docker exec -u 0 "$NAMENODE_CONTAINER" rm -f /tmp/trades.json /tmp/book.json /tmp/token_metadata.csv || true
 
 echo ""
 echo "Listando contenido en HDFS:"
-docker exec "$NAMENODE_CONTAINER" hdfs dfs -ls /proyecto/trades /proyecto/book /proyecto/static
+docker exec -e HADOOP_HEAPSIZE_MAX=128m "$NAMENODE_CONTAINER" hdfs dfs -ls /proyecto/trades /proyecto/book /proyecto/static
 
 echo ""
 echo "¡Carga a HDFS finalizada con éxito!"
