@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor en Vivo — Pipeline NoSQL + Hive (Binance Wash Trading)</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #131b2e;
+      --panel-alt: #18233b;
+      --border: #263554;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.16);
+      --purple: #a78bfa;
+      --gold: #fbbf24;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #15223c 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(11, 16, 27, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .pulse-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: pulse 1.8s infinite;
+    }
+    .pulse-dot.offline {
+      background: var(--red);
+      animation: none;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .brand h1 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .brand .sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    button, .btn-link {
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button:hover, .btn-link:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+    .btn-green { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; }
+    .btn-red { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
+    .btn-amber { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+    .btn-blue { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
+
+    .container {
+      max-width: 1460px;
+      margin: 0 auto;
+      padding: 18px 22px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Toast banner */
+    .toast {
+      display: none;
+      padding: 10px 15px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #bae6fd;
+      font-size: 0.84rem;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .toast.visible { display: flex; }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+      gap: 12px;
+    }
+    .kpi-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+    .kpi-value { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .kpi-foot { font-size: 0.76rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.71rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .pill-green { background: var(--green-bg); color: #34d399; border: 1px solid rgba(16,185,129,0.35); }
+    .pill-amber { background: var(--amber-bg); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
+    .pill-red { background: var(--red-bg); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
+    .pill-blue { background: rgba(56,189,248,0.14); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); }
+
+    /* Pipeline Topology Section */
+    .section-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .section-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pipeline-flow {
+      display: grid;
+      grid-template-columns: 1.05fr 0.12fr 1.65fr 0.12fr 0.95fr 0.12fr 0.95fr;
+      align-items: stretch;
+      gap: 6px;
+    }
+    @media (max-width: 1150px) {
+      .pipeline-flow { grid-template-columns: 1fr; }
+      .flow-arrow { display: none !important; }
+    }
+    .stage-box {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .stage-box.active-stream {
+      border-color: rgba(16, 185, 129, 0.55);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.08);
+    }
+    .stage-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .flow-arrow {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 1.2rem;
+      position: relative;
+    }
+    .flow-arrow.flowing {
+      color: var(--green);
+      animation: slideRight 1.1s infinite ease-in-out;
+    }
+    @keyframes slideRight {
+      0%, 100% { transform: translateX(-3px); opacity: 0.55; }
+      50% { transform: translateX(4px); opacity: 1; }
+    }
+
+    .rs-group {
+      background: rgba(11, 16, 27, 0.55);
+      border: 1px solid rgba(38, 53, 84, 0.85);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+    .rs-title {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .node-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .node-chip {
+      font-size: 0.73rem;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #101726;
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .node-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
+    .node-chip.up { border-color: rgba(16, 185, 129, 0.4); }
+    .node-chip.up .dot { background: var(--green); }
+    .node-chip.primary {
+      border-color: var(--gold);
+      background: rgba(251, 191, 36, 0.13);
+      color: #fde68a;
+      font-weight: 700;
+    }
+    .node-chip.primary .dot { background: var(--gold); }
+    .node-chip.electing {
+      border-color: var(--amber);
+      background: var(--amber-bg);
+      animation: pulse 1s infinite;
+    }
+    .node-chip.down {
+      border-color: rgba(239, 68, 68, 0.55);
+      background: rgba(239, 68, 68, 0.13);
+      color: #fca5a5;
+    }
+    .node-chip.down .dot { background: var(--red); }
+
+    /* Tickers */
+    .ticker-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 11px;
+    }
+    .ticker-card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 0.25s;
+    }
+    .ticker-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ticker-sym { font-weight: 800; font-size: 0.95rem; letter-spacing: 0.3px; }
+    .ticker-price {
+      font-size: 1.3rem;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #f8fafc;
+    }
+    .ticker-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    /* Two-column live tape + terminal */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 1050px) {
+      .two-col { grid-template-columns: 1fr; }
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    th, td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid rgba(38, 53, 84, 0.65);
+      font-variant-numeric: tabular-nums;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.73rem;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      background: rgba(11, 16, 27, 0.4);
+    }
+    tr:hover td { background: rgba(56, 189, 248, 0.04); }
+    .num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .terminal-box {
+      background: #070b12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      height: 310px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.76rem;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tab-btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 0.79rem;
+      background: rgba(11, 16, 27, 0.5);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Progress bar in Q5 */
+    .bar-track {
+      width: 100%;
+      background: #0b101b;
+      height: 8px;
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .bar-fill { height: 100%; border-radius: 99px; }
+
+    /* Lineage 4-layer cards */
+    .lineage-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .lineage-step {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .lineage-code {
+      background: #080c14;
+      border: 1px solid rgba(38,53,84,0.8);
+      border-radius: 6px;
+      padding: 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.74rem;
+      color: #93c5fd;
+      overflow-x: auto;
+      word-break: break-all;
+    }
+
+    /* Charts Gallery */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .chart-card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 8px;
+      border: 1px solid var(--border);
+    }
+    .chart-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 6px;
+    }
+
+    /* RBAC Check Cards */
+    .rbac-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .rbac-item {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.79rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Barra superior de control en vivo -->
+  <header class="topbar">
+    <div class="brand">
+      <div id="liveDot" class="pulse-dot"></div>
+      <div>
+        <h1>Pipeline Distribuido Binance Spot — Monitor de Ejecución en Vivo</h1>
+        <div class="sub" id="subtitleStatus">Conectando con servidor local...</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="btnStartStacks" class="btn-blue" onclick="startAllStacks()" title="Ejecuta docker compose up -d en las 3 capas">
+        🐳 Levantar 16 Nodos
+      </button>
+      <button id="btnConsumerStart" class="btn-green" onclick="toggleConsumer(true)">
+        ▶ Iniciar Ingesta en Vivo
+      </button>
+      <button id="btnConsumerStop" class="btn-red" onclick="toggleConsumer(false)" style="display:none;">
+        ⏹ Detener Ingesta
+      </button>
+      <button class="btn-blue" onclick="runRbacCheck()">
+        🛡 Verificar RBAC
+      </button>
+      <button class="btn-amber" onclick="triggerFailover('stop_primary')" title="Detiene el nodo PRIMARY actual de shard1RS para ver la elección automática">
+        ⚡ Simular Caída PRIMARY
+      </button>
+      <button onclick="triggerFailover('restore_nodes')" title="Reinicia el nodo caído de shard1RS para que regrese como SECONDARY">
+        ♻ Restaurar Shard1
+      </button>
+      <button class="btn-blue" onclick="runDemoExam()">
+        🚀 Demo Examen (20s)
+      </button>
+      <button onclick="runFullPipeline()" title="Exporta MongoDB → HDFS → Hive Parquet → Consultas Q1-Q7 + Validación 4/4">
+        🔄 Pipeline Hive Completo
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toastBanner" class="toast">
+      <span id="toastText"></span>
+      <button onclick="document.getElementById('toastBanner').classList.remove('visible')">✕</button>
+    </div>
+
+    <!-- Tira de KPIs en Tiempo Real -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Infraestructura Docker</span>
+        <div class="kpi-value" id="kpiNodes">-- / 16</div>
+        <div class="kpi-foot" id="kpiDockerState">Verificando contenedores...</div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Caudal WebSocket Binance</span>
+        <div class="kpi-value" id="kpiEps">0.0 ev/s</div>
+        <div class="kpi-foot" id="kpiConsumerMode">Consumidor detenido</div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Trades en MongoDB (aggTrade)</span>
+        <div class="kpi-value" id="kpiTrades">0</div>
+        <div class="kpi-foot">Shard key única <code>{s:1, a:1}</code></div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Order Book en MongoDB</span>
+        <div class="kpi-value" id="kpiBook">0</div>
+        <div class="kpi-foot">Shard key <code>{s:1, ingested_at:1}</code></div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Garantía Cero Pérdidas (CP)</span>
+        <div class="kpi-value" id="kpiLossCheck">--</div>
+        <div class="kpi-foot" id="kpiLossEquation">Recibidos = Guardados + Dup + Pend</div>
+      </div>
+    </section>
+
+    <!-- Mapa Visual de Arquitectura y Nodos en Vivo -->
+    <section class="section-card">
+      <div class="section-header">
+        <div class="section-title">
+          <span>Mapa de Ejecución Distribuida en Tiempo Real (Teorema CAP: CP)</span>
+          <span class="pill pill-blue" id="capStatusBadge">Write Concern w: "majority"</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <a class="btn-link" href="http://localhost:9870" target="_blank" rel="noopener">🌐 HDFS NameNode (:9870)</a>
+          <a class="btn-link" href="http://localhost:10002" target="_blank" rel="noopener">🐝 HiveServer2 UI (:10002)</a>
+        </div>
+      </div>
+
+      <div class="pipeline-flow">
+        <!-- Etapa 1: Stream + Consumidor -->
+        <div class="stage-box" id="stageConsumerBox">
+          <div class="stage-head">
+            <span>1. Stream & Consumidor</span>
+            <span id="badgeConsumer" class="pill pill-red">DETENIDO</span>
+          </div>
+          <div style="font-size:0.76rem; color:var(--muted);">
+            10 canales multiplexados (<code>aggTrade</code> + <code>bookTicker</code>) → lotes de 100 docs / 1s.
+          </div>
+          <svg id="epsSparkline" viewBox="0 0 220 48" style="width:100%; height:48px; background:#090e18; border-radius:6px; border:1px solid var(--border);">
+            <polyline id="epsPolyline" fill="none" stroke="#10b981" stroke-width="2" points="0,40 220,40" />
+          </svg>
+          <div style="font-size:0.74rem; color:var(--muted); display:flex; justify-content:space-between;">
+            <span id="sparkRec">Recibidos: 0</span>
+            <span id="sparkDisc">Desconexiones: 0</span>
+          </div>
+        </div>
+
+        <div class="flow-arrow" id="arrow1">➔</div>
+
+        <!-- Etapa 2: MongoDB Sharded Cluster -->
+        <div class="stage-box" id="stageMongoBox">
+          <div class="stage-head">
+            <span>2. MongoDB Sharded Cluster (10 Nodos)</span>
+            <span id="badgeMongo" class="pill pill-amber">...</span>
+          </div>
+          <div class="rs-group">
+            <div class="rs-title"><span>Router & Config Replica Set (cfgRS)</span><span>:27017</span></div>
+            <div class="node-chips" id="chipsCfg"></div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px;">
+            <div class="rs-group">
+              <div class="rs-title"><span>Shard 1 (shard1RS)</span><span id="s1StatusTxt">Replica Set</span></div>
+              <div class="node-chips" id="chipsS1"></div>
+            </div>
+            <div class="rs-group">
+              <div class="rs-title"><span>Shard 2 (shard2RS)</span><span id="s2StatusTxt">Replica Set</span></div>
+              <div class="node-chips" id="chipsS2"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flow-arrow" id="arrow2">➔</div>
+
+        <!-- Etapa 3: Hadoop HDFS -->
+        <div class="stage-box">
+          <div class="stage-head">
+            <span>3. Hadoop HDFS (3)</span>
+            <span id="badgeHdfs" class="pill pill-amber">...</span>
+          </div>
+          <div style="font-size:0.75rem; color:var(--muted);">
+            <code>mongoexport</code> con rol de solo lectura <code>analyst</code> → factor de replicación 2.
+          </div>
+          <div class="rs-group">
+            <div class="rs-title"><span>Nodos HDFS (pipeline_net)</span></div>
+            <div class="node-chips" id="chipsHdfs"></div>
+          </div>
+          <div style="font-size:0.72rem; color:var(--muted); font-family:monospace;">
+            /proyecto/trades<br/>/proyecto/book<br/>/proyecto/static
+          </div>
+        </div>
+
+        <div class="flow-arrow" id="arrow3">➔</div>
+
+        <!-- Etapa 4: Apache Hive 4 -->
+        <div class="stage-box">
+          <div class="stage-head">
+            <span>4. Apache Hive 4 (3)</span>
+            <span id="badgeHive" class="pill pill-amber">...</span>
+          </div>
+          <div style="font-size:0.75rem; color:var(--muted);">
+            Motor Tez Local + Metastore PostgreSQL 15 + tablas Parquet Snappy.
+          </div>
+          <div class="rs-group">
+            <div class="rs-title"><span>Servicios OLAP</span></div>
+            <div class="node-chips" id="chipsHive"></div>
+          </div>
+          <div style="font-size:0.72rem; color:var(--muted);">
+            Bronze (RAW) → Silver (Clean/Enriched) → Gold (<code>features_1min</code>)
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verdad Operativa: 5 Pares en Tiempo Real con Latencia IXSCAN -->
+    <section class="section-card">
+      <div class="section-header">
+        <div class="section-title">
+          <span>Verdad Operativa en MongoDB — Último Estado por Activo (Índice <code>{s: 1, T: -1}</code>)</span>
+        </div>
+        <span style="font-size:0.77rem; color:var(--muted);">Consultado en vivo con usuario de mínimo privilegio <code>analyst</code></span>
+      </div>
+      <div class="ticker-grid" id="tickersContainer">
+        <div style="color:var(--muted); font-size:0.84rem;">Esperando conexión con mongos (localhost:27017)...</div>
+      </div>
+    </section>
+
+    <!-- Cinta de Trades en Vivo + Consola de Ejecución / RBAC -->
+    <section class="two-col">
+      <div class="section-card">
+        <div class="section-header">
+          <div class="section-title">Últimas Operaciones Insertadas en Vivo (<code>binance.trades</code>)</div>
+          <span class="pill pill-blue" id="tapeCountBadge">En vivo</span>
+        </div>
+        <div style="overflow-x:auto; max-height:325px; overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Hora (UTC)</th>
+                <th>Par</th>
+                <th class="num">AggTrade ID (a)</th>
+                <th class="num">Precio (USDT)</th>
+                <th class="num">Cantidad</th>
+                <th>Rol Orden</th>
+              </tr>
+            </thead>
+            <tbody id="liveTradesBody">
+              <tr><td colspan="6" style="color:var(--muted);">Sin lecturas activas de MongoDB todavía.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-header">
+          <div class="section-title">Consola en Vivo & Verificación de Seguridad</div>
+          <div class="tabs">
+            <button id="tabBtnTask" class="tab-btn active" onclick="switchConsoleTab('task', this)">Logs Tareas / Demo</button>
+            <button id="tabBtnConsumer" class="tab-btn" onclick="switchConsoleTab('consumer', this)">Logs Consumidor</button>
+            <button id="tabBtnRbac" class="tab-btn" onclick="switchConsoleTab('rbac', this)">Matriz RBAC</button>
+          </div>
+        </div>
+
+        <div id="consolePaneTask" class="tab-pane active">
+          <div class="terminal-box" id="taskLogBox">Listo. Usa los botones superiores ("Demo Examen", "Simular Caída PRIMARY" o "Pipeline Hive") para ver la ejecución en vivo aquí.</div>
+        </div>
+        <div id="consolePaneConsumer" class="tab-pane">
+          <div class="terminal-box" id="consumerLogBox">Presiona "▶ Iniciar Ingesta en Vivo" para lanzar ingestion/consumer.py y ver los lotes guardados en tiempo real.</div>
+        </div>
+        <div id="consolePaneRbac" class="tab-pane">
+          <div class="rbac-list" id="rbacResultsBox">
+            <div style="color:var(--muted); font-size:0.82rem;">Haz clic en "🛡 Verificar RBAC" arriba para probar en vivo los 4 controles de acceso contra <code>mongos</code>.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Capa Analítica OLAP (Hive Q1 - Q7 + Linaje + Gráficas) -->
+    <section class="section-card">
+      <div class="section-header">
+        <div class="section-title">
+          <span>Resultados Analíticos Apache Hive 4 (Parquet) — Detección de Wash Trading (`Q1` a `Q7`)</span>
+        </div>
+        <div class="tabs">
+          <button class="tab-btn active" onclick="switchAnalyticsTab('q5', this)">Q5 & Q6: Ranking Calidad</button>
+          <button class="tab-btn" onclick="switchAnalyticsTab('q1', this)">Q1: Minutos Críticos (4/4)</button>
+          <button class="tab-btn" onclick="switchAnalyticsTab('q23', this)">Q2 & Q3: Lotes Repetidos y ΔP≈0</button>
+          <button class="tab-btn" onclick="switchAnalyticsTab('q4', this)">Q4: Tendencia Horaria</button>
+          <button class="tab-btn" onclick="switchAnalyticsTab('q7', this)">Q7: Trazabilidad (4 Capas)</button>
+          <button class="tab-btn" onclick="switchAnalyticsTab('charts', this)">Gráficas PNG</button>
+        </div>
+      </div>
+
+      <!-- Tab Q5 & Q6 -->
+      <div id="anaPane_q5" class="tab-pane active">
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Activo</th>
+                <th>Nombre & Categoría (JOIN Estático)</th>
+                <th class="num">Minutos</th>
+                <th class="num">Trades</th>
+                <th class="num">Volumen (USDT)</th>
+                <th class="num">Spread Prom. (bps)</th>
+                <th>% Tamaños Repetidos</th>
+                <th>Índice Calidad (0–100)</th>
+              </tr>
+            </thead>
+            <tbody id="tableQ5"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab Q1 -->
+      <div id="anaPane_q1" class="tab-pane">
+        <div style="overflow-x:auto; max-height:380px; overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Activo</th>
+                <th>Ventana (UTC)</th>
+                <th class="num">Trades</th>
+                <th class="num">Volumen (USDT)</th>
+                <th class="num">Cambio Precio (%)</th>
+                <th class="num">% Comprador Agresivo</th>
+                <th class="num">% Tamaño Repetido</th>
+                <th>Anomaly Score</th>
+              </tr>
+            </thead>
+            <tbody id="tableQ1"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab Q2 & Q3 -->
+      <div id="anaPane_q23" class="tab-pane">
+        <div class="two-col">
+          <div>
+            <h4 style="font-size:0.84rem; margin-bottom:8px; color:#93c5fd;">Q2: Tamaños Exactos de Orden Más Repetidos (Order Slicing)</h4>
+            <div style="max-height:330px; overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Activo</th>
+                    <th class="num">Lote Exacto (qty)</th>
+                    <th class="num">Repeticiones</th>
+                    <th class="num">Volumen Total (USDT)</th>
+                  </tr>
+                </thead>
+                <tbody id="tableQ2"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h4 style="font-size:0.84rem; margin-bottom:8px; color:#fcd34d;">Q3: Alto Volumen con Impacto de Precio Casi Nulo (|ΔP| ≤ 0.02%)</h4>
+            <div style="max-height:330px; overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Activo</th>
+                    <th>Ventana (UTC)</th>
+                    <th class="num">Volumen (USDT)</th>
+                    <th class="num">Múltiplo vs Media</th>
+                    <th class="num">Δ Precio (%)</th>
+                    <th>Score</th>
+                  </tr>
+                </thead>
+                <tbody id="tableQ3"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Q4 -->
+      <div id="anaPane_q4" class="tab-pane">
+        <table>
+          <thead>
+            <tr>
+              <th>Hora UTC</th>
+              <th class="num">Ventanas Evaluadas</th>
+              <th class="num">Total Trades</th>
+              <th class="num">Volumen Total (USDT)</th>
+              <th class="num">Anomaly Score Promedio</th>
+              <th class="num">Ventanas Alerta Alta (≥ 3)</th>
+            </tr>
+          </thead>
+          <tbody id="tableQ4"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab Q7 Lineage -->
+      <div id="anaPane_q7" class="tab-pane">
+        <div style="font-size:0.83rem; color:var(--muted); margin-bottom:8px;">
+          Evolución real de un mismo evento a través de la arquitectura Medallion (Bronze → Silver → Silver+ → Gold):
+        </div>
+        <div class="lineage-grid" id="lineageCards"></div>
+      </div>
+
+      <!-- Tab Charts -->
+      <div id="anaPane_charts" class="tab-pane">
+        <div class="charts-grid" id="chartsGallery"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function fmtInt(v) {
+      const n = Number(v || 0);
+      return Number.isFinite(n) ? n.toLocaleString('en-US') : '0';
+    }
+    function fmtMoney(v, digits = 2) {
+      const n = Number(v || 0);
+      return Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '0.00';
+    }
+    function showToast(msg) {
+      const el = document.getElementById('toastBanner');
+      document.getElementById('toastText').textContent = msg;
+      el.classList.add('visible');
+    }
+
+    function switchConsoleTab(which, btn) {
+      document.querySelectorAll('#consolePaneTask, #consolePaneConsumer, #consolePaneRbac').forEach(p => p.classList.remove('active'));
+      btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (which === 'task') document.getElementById('consolePaneTask').classList.add('active');
+      if (which === 'consumer') document.getElementById('consolePaneConsumer').classList.add('active');
+      if (which === 'rbac') document.getElementById('consolePaneRbac').classList.add('active');
+    }
+
+    function switchAnalyticsTab(which, btn) {
+      document.querySelectorAll('[id^="anaPane_"]').forEach(p => p.classList.remove('active'));
+      btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('anaPane_' + which).classList.add('active');
+    }
+
+    function renderNodeChip(c) {
+      let cls = c.running ? 'up' : 'down';
+      let label = c.short;
+      if (c.role === 'PRIMARY') {
+        cls = 'primary';
+        label += ' ★PRIMARY';
+      } else if (c.role === 'SECONDARY') {
+        label += ' ·SEC';
+      } else if (c.role === 'ELECTING...') {
+        cls = 'electing';
+        label += ' ⚡ELECTION';
+      } else if (!c.running) {
+        cls = 'down';
+        label += ' ✕DOWN';
+      }
+      return `<span class="node-chip ${cls}" title="${c.name}: ${c.status_text}"><span class="dot"></span>${label}</span>`;
+    }
+
+    function renderSparkline(history) {
+      const poly = document.getElementById('epsPolyline');
+      if (!history || history.length < 2) {
+        poly.setAttribute('points', '0,40 220,40');
+        return;
+      }
+      const rates = history.map(h => Number(h.rate || 0));
+      const maxR = Math.max(...rates, 10);
+      const pts = rates.map((r, idx) => {
+        const x = (idx / (rates.length - 1)) * 214 + 3;
+        const y = 43 - (r / maxR) * 36;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      });
+      poly.setAttribute('points', pts.join(' '));
+    }
+
+    async function refreshLiveStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+
+        const topo = data.topology || {};
+        const containers = topo.containers || [];
+        const runningCount = topo.running_count || 0;
+        const totalExp = topo.total_expected || 16;
+
+        document.getElementById('liveDot').classList.toggle('offline', !topo.docker_running);
+        document.getElementById('subtitleStatus').textContent =
+          `Última actualización: ${new Date().toLocaleTimeString()} · Docker: ${topo.docker_running ? 'Activo' : 'Detenido'}` +
+          (data.task && data.task.running ? ` · Ejecutando: ${data.task.name}` : '');
+
+        document.getElementById('kpiNodes').textContent = `${runningCount} / ${totalExp}`;
+        document.getElementById('kpiDockerState').innerHTML =
+          runningCount === totalExp
+            ? '<span class="pill pill-green">Clúster 100% Operativo</span>'
+            : (topo.docker_running
+                ? `<span class="pill pill-amber">${totalExp - runningCount} nodos detenidos</span>`
+                : '<span class="pill pill-red">Abre Docker Desktop</span>');
+
+        // Consumer KPI & botones
+        const cons = data.consumer || {};
+        const met = data.metrics || {};
+        const btnStart = document.getElementById('btnConsumerStart');
+        const btnStop = document.getElementById('btnConsumerStop');
+        const badgeCons = document.getElementById('badgeConsumer');
+        const stageCons = document.getElementById('stageConsumerBox');
+
+        if (cons.running) {
+          btnStart.style.display = 'none';
+          btnStop.style.display = 'inline-flex';
+          badgeCons.className = 'pill pill-green';
+          badgeCons.textContent = `EN VIVO (PID ${cons.pid})`;
+          stageCons.classList.add('active-stream');
+          document.getElementById('arrow1').classList.add('flowing');
+          document.getElementById('kpiEps').textContent = `${met.instant_eps ?? met.avg_eps ?? 0} ev/s`;
+          document.getElementById('kpiConsumerMode').innerHTML = `<span class="pill pill-green">Stream activo (${cons.mode})</span>`;
+        } else {
+          btnStart.style.display = 'inline-flex';
+          btnStop.style.display = 'none';
+          badgeCons.className = 'pill pill-amber';
+          badgeCons.textContent = 'EN PAUSA';
+          stageCons.classList.remove('active-stream');
+          document.getElementById('arrow1').classList.remove('flowing');
+          document.getElementById('kpiEps').textContent = met.has_metrics ? `${met.avg_eps} ev/s (hist)` : '0.0 ev/s';
+          document.getElementById('kpiConsumerMode').textContent = met.has_metrics ? `Última corrida: ${met.file}` : 'Consumidor en espera';
+        }
+
+        if (met.has_metrics && met.latest) {
+          const L = met.latest;
+          document.getElementById('sparkRec').textContent = `Recibidos: ${fmtInt(L.received)} | Guardados: ${fmtInt(L.saved)}`;
+          document.getElementById('sparkDisc').textContent = `Dup: ${L.duplicates} | Desc: ${L.disconnects}`;
+          renderSparkline(met.history);
+          document.getElementById('kpiLossCheck').innerHTML = met.zero_loss_verified
+            ? '<span style="color:#34d399;">✓ 0 PÉRDIDAS</span>'
+            : '<span style="color:#fbbf24;">EN BUFFER</span>';
+          document.getElementById('kpiLossEquation').textContent =
+            `${fmtInt(L.received)} = ${fmtInt(L.saved)} + ${L.duplicates} + ${L.pending}`;
+        }
+
+        // Renderizar chips de contenedores por capa
+        const byGroup = g => containers.filter(c => c.group === g || (g === 'cfgAll' && (c.group === 'Router' || c.group === 'cfgRS')));
+        document.getElementById('chipsCfg').innerHTML = byGroup('cfgAll').map(renderNodeChip).join('');
+        document.getElementById('chipsS1').innerHTML = byGroup('shard1RS').map(renderNodeChip).join('');
+        document.getElementById('chipsS2').innerHTML = byGroup('shard2RS').map(renderNodeChip).join('');
+        document.getElementById('chipsHdfs').innerHTML = containers.filter(c => c.layer === 'hdfs').map(renderNodeChip).join('');
+        document.getElementById('chipsHive').innerHTML = containers.filter(c => c.layer === 'hive').map(renderNodeChip).join('');
+
+        const mongoUp = containers.filter(c => c.layer === 'mongodb' && c.running).length;
+        const hdfsUp = containers.filter(c => c.layer === 'hdfs' && c.running).length;
+        const hiveUp = containers.filter(c => c.layer === 'hive' && c.running).length;
+
+        const setLayerBadge = (id, up, tot) => {
+          const el = document.getElementById(id);
+          el.textContent = `${up}/${tot} UP`;
+          el.className = 'pill ' + (up === tot ? 'pill-green' : (up > 0 ? 'pill-amber' : 'pill-red'));
+        };
+        setLayerBadge('badgeMongo', mongoUp, 10);
+        setLayerBadge('badgeHdfs', hdfsUp, 3);
+        setLayerBadge('badgeHive', hiveUp, 3);
+
+        document.getElementById('arrow2').classList.toggle('flowing', mongoUp > 0 && hdfsUp === 3);
+        document.getElementById('arrow3').classList.toggle('flowing', hdfsUp === 3 && hiveUp === 3);
+
+        // MongoDB contadores, tickers y cinta en vivo
+        const mdb = data.mongodb || {};
+        if (mdb.connected) {
+          document.getElementById('kpiTrades').textContent = fmtInt(mdb.trades_count);
+          document.getElementById('kpiBook').textContent = fmtInt(mdb.book_count);
+
+          const tCards = (mdb.tickers || []).map(t => {
+            const hasTrade = t.price !== null && t.price !== undefined;
+            const roleBadge = hasTrade
+              ? (t.is_buyer_maker
+                  ? '<span class="pill pill-red">MAKER / SELL</span>'
+                  : '<span class="pill pill-green">TAKER / BUY</span>')
+              : '<span class="pill pill-amber">SIN DATOS</span>';
+            return `
+              <div class="ticker-card">
+                <div class="ticker-top">
+                  <span class="ticker-sym">${t.symbol}</span>
+                  ${roleBadge}
+                </div>
+                <div class="ticker-price">${hasTrade ? '$' + fmtMoney(t.price, Number(t.price) < 10 ? 4 : 2) : '--'}</div>
+                <div class="ticker-meta">
+                  <span>Qty: <b>${hasTrade ? Number(t.qty).toString() : '--'}</b></span>
+                  <span>Spread: <b>${t.spread_bps !== null ? t.spread_bps + ' bps' : '--'}</b></span>
+                </div>
+                <div class="ticker-meta">
+                  <span>ID a: <code>${t.agg_trade_id ?? '--'}</code></span>
+                  <span style="color:#38bdf8;">IXSCAN: <b>${t.query_ms} ms</b></span>
+                </div>
+              </div>
+            `;
+          }).join('');
+          document.getElementById('tickersContainer').innerHTML = tCards;
+
+          const tapeRows = (mdb.recent_trades || []).map(tr => {
+            const ts = tr.T ? new Date(Number(tr.T)).toISOString().slice(11, 23) : '--';
+            const role = tr.m
+              ? '<span class="pill pill-red">SELL (Maker)</span>'
+              : '<span class="pill pill-green">BUY (Taker)</span>';
+            return `
+              <tr>
+                <td style="font-family:monospace; color:var(--muted);">${ts}</td>
+                <td><b>${tr.s || ''}</b></td>
+                <td class="num">${tr.a || ''}</td>
+                <td class="num">$${fmtMoney(tr.p, Number(tr.p) < 10 ? 4 : 2)}</td>
+                <td class="num">${Number(tr.q || 0)}</td>
+                <td>${role}</td>
+              </tr>
+            `;
+          }).join('');
+          document.getElementById('liveTradesBody').innerHTML =
+            tapeRows || '<tr><td colspan="6" style="color:var(--muted);">Colección binance.trades vacía. Inicia el consumidor.</td></tr>';
+        }
+      } catch (err) {
+        document.getElementById('subtitleStatus').textContent = 'Servidor de dashboard desconectado.';
+      }
+    }
+
+    async function refreshLogs() {
+      try {
+        const res = await fetch('/api/logs');
+        const data = await res.json();
+        if (data.consumer_logs && data.consumer_logs.length > 0) {
+          const box = document.getElementById('consumerLogBox');
+          box.textContent = data.consumer_logs.join('\n');
+          box.scrollTop = box.scrollHeight;
+        }
+        if (data.task_logs && data.task_logs.length > 0) {
+          const box = document.getElementById('taskLogBox');
+          box.textContent = data.task_logs.join('\n');
+          box.scrollTop = box.scrollHeight;
+        }
+      } catch (e) {}
+    }
+
+    function scorePill(score) {
+      const s = Number(score || 0);
+      if (s >= 4) return `<span class="pill pill-red">${s} / 4 CRÍTICO</span>`;
+      if (s === 3) return `<span class="pill pill-amber">${s} / 4 ALTO</span>`;
+      if (s === 2) return `<span class="pill pill-blue">${s} / 4 MEDIO</span>`;
+      return `<span class="pill pill-green">${s} / 4 NORMAL</span>`;
+    }
+
+    async function loadAnalytics() {
+      try {
+        const res = await fetch('/api/analytics');
+        const data = await res.json();
+
+        // Q5 + Q6 merged
+        const spreadMap = {};
+        (data.q6_spread_vs_anomalies || []).forEach(r => { spreadMap[r.symbol] = r.avg_spread_bps; });
+
+        document.getElementById('tableQ5').innerHTML = (data.q5_volume_quality || []).map(r => {
+          const qIdx = Number(r.volume_quality_index || 0);
+          const repPct = Number(r.avg_repeated_size_pct || 0);
+          const sp = spreadMap[r.symbol] ?? '--';
+          return `
+            <tr>
+              <td><b>${r.symbol}</b></td>
+              <td>${r.asset_name} <span style="color:var(--muted); font-size:0.74rem;">· ${r.category}</span></td>
+              <td class="num">${r.minutes_analyzed}</td>
+              <td class="num">${fmtInt(r.total_trades)}</td>
+              <td class="num">$${fmtMoney(r.total_volume_usdt)}</td>
+              <td class="num">${sp} bps</td>
+              <td>
+                <div style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                  <span>${repPct.toFixed(2)}%</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.min(repPct,100)}%; background:#ef4444;"></div></div>
+              </td>
+              <td>
+                <div style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                  <b>${qIdx.toFixed(2)} / 100</b>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.min(qIdx,100)}%; background:#10b981;"></div></div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        // Q1
+        document.getElementById('tableQ1').innerHTML = (data.q1_suspicious_minutes || []).map(r => `
+          <tr>
+            <td><b>${r.symbol}</b></td>
+            <td style="font-family:monospace;">${r.window_start}</td>
+            <td class="num">${fmtInt(r.trade_count)}</td>
+            <td class="num">$${fmtMoney(r.volume_usdt)}</td>
+            <td class="num">${Number(r.price_change_pct || 0).toFixed(5)}%</td>
+            <td class="num">${(Number(r.pct_aggressive_buyers || 0) * 100).toFixed(2)}%</td>
+            <td class="num">${(Number(r.pct_repeated_size || 0) * 100).toFixed(2)}%</td>
+            <td>${scorePill(r.anomaly_score)}</td>
+          </tr>
+        `).join('');
+
+        // Q2
+        document.getElementById('tableQ2').innerHTML = (data.q2_repeated_sizes || []).map(r => `
+          <tr>
+            <td><b>${r.symbol}</b></td>
+            <td class="num">${r.qty}</td>
+            <td class="num"><b>${fmtInt(r.occurrences)}</b></td>
+            <td class="num">$${fmtMoney(r.total_usdt)}</td>
+          </tr>
+        `).join('');
+
+        // Q3
+        document.getElementById('tableQ3').innerHTML = (data.q3_zero_price_impact || []).map(r => `
+          <tr>
+            <td><b>${r.symbol}</b></td>
+            <td style="font-family:monospace;">${r.window_start}</td>
+            <td class="num">$${fmtMoney(r.volume_usdt)}</td>
+            <td class="num"><b>${r.volume_vs_avg_ratio}x</b></td>
+            <td class="num">${Number(r.price_change_pct || 0).toFixed(5)}%</td>
+            <td>${scorePill(r.anomaly_score)}</td>
+          </tr>
+        `).join('');
+
+        // Q4
+        document.getElementById('tableQ4').innerHTML = (data.q4_hourly_anomalies || []).map(r => `
+          <tr>
+            <td><b>${String(r.hour_utc).padStart(2, '0')}:00 UTC</b></td>
+            <td class="num">${r.total_symbol_minutes}</td>
+            <td class="num">${fmtInt(r.total_trades)}</td>
+            <td class="num">$${fmtMoney(r.total_volume_usdt)}</td>
+            <td class="num">${r.avg_anomaly_score}</td>
+            <td class="num"><span class="pill pill-amber">${r.high_alert_windows} alertas</span></td>
+          </tr>
+        `).join('');
+
+        // Q7 Lineage
+        const L = data.q7_lineage || {};
+        if (L.symbol) {
+          document.getElementById('lineageCards').innerHTML = `
+            <div class="lineage-step">
+              <div style="display:flex; justify-content:space-between;">
+                <b>1. Bronze — Raw JSON</b>
+                <span class="pill pill-amber">HDFS TEXTFILE</span>
+              </div>
+              <div style="font-size:0.76rem; color:var(--muted);">Tabla externa <code>raw_trades</code> exportada desde MongoDB:</div>
+              <div class="lineage-code">${L.layer1_raw_json || ''}</div>
+            </div>
+            <div class="lineage-step">
+              <div style="display:flex; justify-content:space-between;">
+                <b>2. Silver — Clean & Typed</b>
+                <span class="pill pill-blue">PARQUET SNAPPY</span>
+              </div>
+              <div style="font-size:0.76rem; color:var(--muted);">Tabla <code>clean_trades</code> deduplicada por <code>(s, a)</code> y tipada a DECIMAL:</div>
+              <div class="lineage-code">symbol = ${L.symbol}
+agg_trade_id = ${L.agg_trade_id}
+price = ${L.layer2_clean_price} (DECIMAL)
+qty = ${L.layer2_clean_qty} (DECIMAL)
+trade_ts = ${L.layer2_clean_ts}
+is_buyer_maker = ${L.layer2_clean_buyer_maker}</div>
+            </div>
+            <div class="lineage-step">
+              <div style="display:flex; justify-content:space-between;">
+                <b>3. Silver+ — Enriched</b>
+                <span class="pill pill-blue">LEFT JOIN CSV</span>
+              </div>
+              <div style="font-size:0.76rem; color:var(--muted);">Tabla <code>enriched_trades</code> cruzada con <code>static_token_metadata</code>:</div>
+              <div class="lineage-code">asset_name = ${L.layer3_enriched_asset}
+category = ${L.layer3_enriched_category}
+notional_usdt = $${L.layer3_enriched_notional_usdt} USDT</div>
+            </div>
+            <div class="lineage-step">
+              <div style="display:flex; justify-content:space-between;">
+                <b>4. Gold — Strategic Insight</b>
+                ${scorePill(L.layer4_anomaly_score)}
+              </div>
+              <div style="font-size:0.76rem; color:var(--muted);">Tabla <code>features_1min</code> agregada + libro de órdenes:</div>
+              <div class="lineage-code">window_start = ${L.layer4_feature_window}
+trade_count = ${L.layer4_trade_count} ops/min
+pct_repeated_size = ${(Number(L.layer4_pct_repeated_size || 0) * 100).toFixed(2)}%
+anomaly_score = ${L.layer4_anomaly_score} / 4</div>
+            </div>
+          `;
+        }
+
+        // Charts Gallery
+        document.getElementById('chartsGallery').innerHTML = (data.charts || []).map(c => `
+          <div class="chart-card">
+            <img src="/charts/${encodeURIComponent(c)}?t=${Date.now()}" alt="${c}" />
+          </div>
+        `).join('');
+      } catch (e) {}
+    }
+
+    // Acciones interactivas
+    async function toggleConsumer(start) {
+      const url = start ? '/api/consumer/start' : '/api/consumer/stop';
+      const res = await fetch(url, { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || 'Acción ejecutada');
+      document.getElementById('tabBtnConsumer').click();
+      refreshLiveStatus();
+      refreshLogs();
+    }
+
+    async function runRbacCheck() {
+      showToast('Ejecutando 4 pruebas de mínimo privilegio RBAC contra mongos...');
+      document.getElementById('tabBtnRbac').click();
+      const res = await fetch('/api/action/rbac-test', { method: 'POST' });
+      const data = await res.json();
+      const html = (data.checks || []).map(c => `
+        <div class="rbac-item">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <b>${c.test}</b>
+            <span class="pill ${c.passed ? 'pill-green' : 'pill-red'}">${c.passed ? '✓ PASS (' + c.expected + ')' : '✕ FAIL'}</span>
+          </div>
+          <div style="font-family:monospace; font-size:0.73rem; color:var(--muted); word-break:break-all;">${c.detail}</div>
+        </div>
+      `).join('');
+      document.getElementById('rbacResultsBox').innerHTML = html;
+      showToast(data.ok ? 'RBAC verificado: 4/4 controles de mínimo privilegio aprobados.' : 'Atención: verifica que mongos esté activo.');
+    }
+
+    async function triggerFailover(step) {
+      const res = await fetch('/api/action/failover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ step })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      document.getElementById('tabBtnTask').click();
+      refreshLiveStatus();
+      refreshLogs();
+    }
+
+    async function runDemoExam() {
+      const res = await fetch('/api/action/demo-exam', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message);
+      document.getElementById('tabBtnTask').click();
+      refreshLogs();
+    }
+
+    async function runFullPipeline() {
+      const res = await fetch('/api/action/run-pipeline', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message + ' (puedes seguir el progreso en la consola en vivo).');
+      document.getElementById('tabBtnTask').click();
+      refreshLogs();
+    }
+
+    async function startAllStacks() {
+      const res = await fetch('/api/action/start-stacks', { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message);
+      document.getElementById('tabBtnTask').click();
+      refreshLogs();
+    }
+
+    // Arranque y polling en tiempo real
+    refreshLiveStatus();
+    refreshLogs();
+    loadAnalytics();
+    setInterval(refreshLiveStatus, 2000);
+    setInterval(refreshLogs, 2000);
+    setInterval(loadAnalytics, 15000);
+  </script>
+</body>
+</html>

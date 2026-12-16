@@ -4,9 +4,9 @@
 
 ## Preparación (antes de entrar)
 - Docker Desktop abierto, 16 contenedores arriba (`docker ps`).
-- Consumidor corriendo en una terminal (`python ingestion/consumer.py`).
-- Terminales listas: failover, `./analytics/demo_exam.sh`.
-- Pestañas: README, `docs/charts/*.png`, http://localhost:9870 y http://localhost:10002.
+- Dashboard gráfico en vivo corriendo (`.venv/bin/python dashboard/app.py --open` en http://localhost:8050) para proyectar los 16 nodos, tickers en tiempo real, failover CP, RBAC y resultados `Q1`–`Q7`.
+- Consumidor corriendo desde el botón **"▶ Iniciar Ingesta en Vivo"** del dashboard (o en terminal con `python ingestion/consumer.py`).
+- Pestañas listas: http://localhost:8050, README, http://localhost:9870 y http://localhost:10002.
 
 ## Reparto y tiempos
 

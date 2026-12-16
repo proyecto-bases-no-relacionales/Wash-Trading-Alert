@@ -65,6 +65,11 @@ proyecto-final/
 │   ├── config/                            # core-site.xml y hdfs-site.xml
 │   └── README.md                          # Operación y verificación de HDFS
 │
+├── dashboard/                             # Interfaz gráfica web de monitoreo en vivo (:8050)
+│   ├── app.py                             # Servidor ligero Python + APIs de estado, RBAC y failover
+│   ├── static/index.html                  # UI en tiempo real (16 nodos, tickers, consola y Q1–Q7)
+│   └── README.md                          # Guía rápida del monitor visual
+│
 └── analytics/                             # Capa analítica OLAP con Apache Hive 4 (Etapas 4 y 5)
     ├── Dockerfile.hive                    # Imagen Hive 4.0.0 + driver JDBC PostgreSQL
     ├── docker-compose.hive.yml            # PostgreSQL Metastore + Hive Metastore + HiveServer2
@@ -377,6 +382,10 @@ El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
     Para una verificación rápida en vivo de los 16 contenedores, RBAC, HDFS y consultas sobre Hive:
     ```bash
     ./analytics/demo_exam.sh
+    ```
+11. (Opcional) Abrir la interfaz gráfica web en vivo (`http://localhost:8050`) para visualizar en tiempo real los 16 nodos, roles `PRIMARY`/`SECONDARY`, caudal del stream, latencia `IXSCAN`, pruebas RBAC/failover y consultas `Q1`–`Q7`:
+    ```bash
+    python dashboard/app.py --open
     ```
 
 Para detener todos los servicios conservando los volúmenes de datos:
