@@ -1,4 +1,4 @@
-# proyecto-final
+# Detección de Wash Trading
 Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Otoño 2026.
 
 ## Tabla de Contenidos
