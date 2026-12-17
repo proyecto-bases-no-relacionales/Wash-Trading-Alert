@@ -57,8 +57,8 @@ proyecto-final/
 ├── ingestion/                             # Capa de ingesta en tiempo real (Etapa 3)
 │   ├── explore_stream.py                  # Medición inicial de caudal en 60 segundos
 │   ├── consumer.py                        # WebSocket multiplexado, batches, reconexión y métricas
-│   ├── prueba_continuidad.ps1             # Auditoría de continuidad de IDs aggTrade ($setWindowFields)
-│   └── prueba_failover.ps1                # Prueba automatizada de alta disponibilidad y failover
+│   ├── prueba_continuidad.sh / .ps1       # Auditoría de continuidad de IDs aggTrade ($setWindowFields)
+│   └── prueba_failover.sh / .ps1          # Prueba automatizada de alta disponibilidad y failover
 │
 ├── hadoop/                                # Almacenamiento distribuido HDFS (Etapa 4)
 │   ├── docker-compose.yml                 # NameNode + 2 DataNodes (replicación 2, red pipeline_net)
@@ -98,7 +98,7 @@ Adicionalmente, agregamos el stream **bookTicker**, el cual emite en tiempo real
 
 **Propósito del Proyecto:**  
 Uno de los principales riesgos a los que se enfrentan los mercados de criptoactivos es el _wash trading_: operaciones que un mismo actor realiza consigo mismo para inflar la actividad de un activo de manera artificial para distorsionar las señales utilizadas por analistas y reguladores. El proyecto construye un pipeline distribuido que captura en tiempo real las operaciones de `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT` y `XRPUSDT`.
-Existen varias señales que permiten identificar patrones anómalos que generalmente están asociados a un volumen artificial: series de operaciones con tamaños idénticos, periodicidad sospechosa, volumen elevado sin impacto en el precio o spread, desbalances raros entre compradores y vendedores. Además de identificar posibles fraudes, el resultado será un indicador de calidad de volumen por activo.
+Existen varias señales que permiten identificar patrones anómalos que generalmente están asociados a un volumen artificial: series de operaciones con tamaños idénticos, periodicidad sospechosa, volumen elevado sin impacto en el precio o spread, desbalances raros entre compradores y vendedores. Además de identificar posibles fraudes, el resultado es un indicador de calidad de volumen por activo (`Q5`).
 
 ### Cumplimiento de Criterios del Stream
 
@@ -191,7 +191,7 @@ Los atributos `a`, `f` y `l` son valores enteros, pero su función es identifica
 
 Los atributos `E` y `T` son timestamps Unix expresados en milisegundos, lo cual permite ordenarlos cronológicamente y calcular latencias internas del exchange ($E - T$).
 
-Ninguno de los streams contiene texto no estructurado, ya que todos sus atributos tienen un formato definido optimizado para baja latencia. Para las etapas analíticas y de enriquecimiento (Etapa 4), se contempla cruzar estos eventos con datasets estáticos de metadatos de tokens (capitalización de mercado, red y categoría de proyecto).
+Ninguno de los streams contiene texto no estructurado, ya que todos sus atributos tienen un formato definido optimizado para baja latencia. En la capa analítica, estos eventos se cruzan con el dataset estático [`analytics/data/token_metadata.csv`](analytics/data/token_metadata.csv) (nombre del activo, red, categoría de proyecto y nivel de capitalización de mercado) para añadir contexto de negocio.
 
 ### Consideraciones Éticas
 
@@ -199,22 +199,22 @@ Ninguno de los streams contiene texto no estructurado, ya que todos sus atributo
 
 Los streams aggTrade y bookTicker no contienen datos personales ni información de identificación personal (PII). Ninguno de sus atributos identifica a una persona, cuenta o billetera: los campos `a`, `f` y `l` identifican operaciones internas del exchange y el campo `m` únicamente refleja la microestructura de la orden (maker vs. taker). Los datos provienen de un canal público de Binance que no requiere autenticación, por lo que no se accede a información privada ni financiera de usuarios específicos.
 
-El único riesgo teórico radicaría en cruzar este flujo con datos externos desanonimizados; por ello, el enriquecimiento se limitará exclusivamente a datasets públicos de metadatos de tokens y pares de trading (por ejemplo, el endpoint público `exchangeInfo` de Binance y metadatos de capitalización de mercado), libres de PII. Asimismo, el acceso a los datos almacenados en la infraestructura no relacional estará regulado mediante control de accesos basado en roles (RBAC).
+El único riesgo teórico radicaría en cruzar este flujo con datos externos desanonimizados; por ello, el enriquecimiento se limita exclusivamente a metadatos públicos de tokens y pares de trading ([`analytics/data/token_metadata.csv`](analytics/data/token_metadata.csv)), libres de PII. Asimismo, el acceso a los datos almacenados en la infraestructura no relacional está regulado mediante control de accesos basado en roles (RBAC; ver [Control de Accesos](#control-de-accesos)).
 
 #### Sesgos
 
-- **Selección de Instrumentos:** Se capturarán únicamente los pares `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT` y `XRPUSDT`, todos de alta liquidez. Por lo tanto, los patrones identificados reflejan el comportamiento de criptoactivos consolidados y no generalizan hacia activos de baja capitalización o baja liquidez.
-- **Sesgo Temporal:** La ventana de recolección capturará un periodo acotado de tiempo continuo, por lo que las conclusiones reflejarán las condiciones de volatilidad de ese régimen de mercado específico y no el comportamiento secular histórico.
+- **Selección de Instrumentos:** Se capturan únicamente los pares `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT` y `XRPUSDT`, todos de alta liquidez. Por lo tanto, los patrones identificados reflejan el comportamiento de criptoactivos consolidados y no generalizan hacia activos de baja capitalización o baja liquidez.
+- **Sesgo Temporal:** La recolección cubre un periodo acotado (ventanas en cuatro horas UTC distintas: `22:00`, `23:00`, `00:00` y `04:00`), por lo que las conclusiones reflejan las condiciones de volatilidad de ese régimen de mercado específico y no el comportamiento secular histórico.
 - **Fuente Centralizada Única:** Los datos provienen exclusivamente del libro de órdenes de Binance Spot. Aunque Binance representa una cuota de mercado dominante, no consolida la totalidad del mercado global de criptoactivos ni el arbitraje con exchanges descentralizados (DEXs).
-- **Pérdida de Paquetes en Red:** Fluctuaciones o desconexiones en la conexión WebSocket pueden generar lagunas transaccionales. Se utilizará el identificador secuencial `a` para auditoría e identificación de huecos temporales, junto con mecanismos de reconexión automática.
+- **Pérdida de Paquetes en Red:** Fluctuaciones o desconexiones en la conexión WebSocket pueden generar lagunas transaccionales. Se utiliza el identificador secuencial `a` para auditar e identificar huecos temporales (ver `ingestion/prueba_continuidad.sh`), junto con reconexión automática del WebSocket.
 - **Detección Probabilística:** El stream no incluye identificadores de cuentas, por lo que no es posible confirmar que dos operaciones provienen del mismo actor. La detección es estadística: una ventana marcada como anómala representa una sospecha, no una prueba de manipulación.
 
 #### Dilemas Éticos
 
-El proyecto se desarrolla con propósitos estrictamente académicos y analíticos. Sus resultados, indicadores de calidad de volumen y visualizaciones no constituyen en ningún momento asesoramiento financiero ni recomendaciones de inversión. El sistema opera como un pipeline de monitoreo pasivo; no ejecuta operaciones, no genera órdenes automáticas ni interactúa con capital real, mitigando riesgos de *front-running* o manipulación de mercado. Adicionalmente, el consumidor de datos se mantendrá dentro de los límites de tasa de consumo (*rate limits*) y buenas prácticas del protocolo WebSocket de Binance para no generar sobrecargas en la infraestructura del proveedor.
+El proyecto se desarrolla con propósitos estrictamente académicos y analíticos. Sus resultados, indicadores de calidad de volumen y visualizaciones no constituyen en ningún momento asesoramiento financiero ni recomendaciones de inversión. El sistema opera como un pipeline de monitoreo pasivo; no ejecuta operaciones, no genera órdenes automáticas ni interactúa con capital real, mitigando riesgos de *front-running* o manipulación de mercado. Adicionalmente, el consumidor de datos se mantiene dentro de los límites de tasa de consumo (*rate limits*) y buenas prácticas del protocolo WebSocket de Binance para no generar sobrecargas en la infraestructura del proveedor.
 Las anomalías detectadas no constituyen una acusación hacia ningún participante del mercado, y los resultados no deben presentarse como evidencia de fraude.
 
-#### Conclusión primera entrega
+#### Conclusión
 
 El riesgo ético en materia de privacidad y manejo de datos sensibles es mínimo debido a la naturaleza pública, agregada y anónima del stream de transacciones de mercado. Los principales aspectos de responsabilidad radican en la interpretación rigurosa de los sesgos de liquidez, la preservación de la integridad técnica del pipeline frente a posibles desconexiones y el uso puramente investigativo de los hallazgos analíticos.
 
@@ -231,8 +231,8 @@ flowchart LR
         M --> S2["Shard 2<br/>shard2RS<br/>(primario + 2 secundarios)"]
     end
 
-    S1 --> E["Exportación<br/>(mongoexport)"]
-    S2 --> E
+    M -->|"usuario analyst<br/>(solo lectura)"| E["Exportación<br/>(mongoexport vía mongos)"]
+    M -.->|"consultas en vivo<br/>(analyst)"| D["Dashboard web<br/>dashboard/app.py<br/>:8050"]
 
     subgraph OLAP["Capa analítica: Hadoop + Hive"]
         E --> H["HDFS<br/>raw_trades, raw_book"]
@@ -248,6 +248,8 @@ flowchart LR
 - **Consumidor → mongos:** cada evento se inserta con `w: "majority"`, por lo que solo se confirma cuando la mayoría de las réplicas del shard lo tienen.
 - **mongos:** enruta cada documento al shard correspondiente según la shard key (`{s, a}` para `trades`, `{s, ingested_at}` para `book`).
 - **Shards:** cada shard es un replica set de 3 nodos; si cae el primario, se elige uno nuevo automáticamente.
+- **Exportación:** `analytics/export_to_hdfs.sh` extrae `trades` y `book` con `mongoexport` a través de `mongos`, autenticándose con el usuario de solo lectura `analyst`.
+- **Dashboard:** `dashboard/app.py` consulta `mongos` cada 2 segundos (las lecturas de datos usan el usuario `analyst`) para mostrar el estado del clúster, el caudal y la latencia en vivo.
 - **Hadoop + Hive:** los datos se exportan a HDFS y se procesan con jobs de Hive para limpieza, enriquecimiento y transformación (ver detalle complementario en [`architecture.md`](architecture.md)).
 
 ### ¿Por qué MongoDB?
@@ -727,7 +729,7 @@ Inicialmente, el clúster presentaba la siguiente configuración:
 
 Mientras el consumidor continuaba recibiendo e insertando eventos, se detuvo manualmente el contenedor correspondiente al nodo primario:
 
-```powershell
+```bash
 docker stop infrastructure-s1a-1
 ```
 
@@ -735,13 +737,13 @@ MongoDB detectó la indisponibilidad del nodo y eligió automáticamente a `s1b`
 
 Para verificar el estado del replica set se utilizó:
 
-```powershell
+```bash
 docker exec infrastructure-s1b-1 mongosh --quiet --eval "rs.status().members.map(m => ({name:m.name, state:m.stateStr}))"
 ```
 
 Posteriormente, se reinició el nodo original:
 
-```powershell
+```bash
 docker start infrastructure-s1a-1
 ```
 
@@ -772,18 +774,39 @@ La consistencia de los contadores se verificó mediante:
 
 Adicionalmente, se analizaron los identificadores de los trades almacenados durante el intervalo de failover y no se detectaron saltos internos.
 
+Para reproducir la prueba (con el consumidor corriendo en otra terminal):
+
+```bash
+./ingestion/prueba_failover.sh        # macOS / Linux / WSL
+```
+```powershell
+.\ingestion\prueba_failover.ps1       # Windows PowerShell
+```
+
 Los resultados permiten concluir que el replica set recuperó su disponibilidad mediante la elección automática de un nuevo nodo primario y que el consumidor continuó registrando eventos durante la prueba.
 
 Los tres documentos rechazados por duplicidad no representan necesariamente operaciones perdidas, sino inserciones que no se realizaron porque la combinación de identificadores ya existía en la colección.
 
 ### Evidencias
 
-El código correspondiente a esta fase de optimización se encuentra disponible en el repositorio del proyecto, principalmente en `ingestion/consumer.py`, que contiene la implementación del consumidor WebSocket, inserción por lotes, reconexión automática, manejo de duplicados y registro de métricas. Además, `ingestion/prueba_continuidad.ps1` ejecuta las consultas para verificar la continuidad de los identificadores de operaciones agregadas de Binance,`ingestion/prueba_failover.ps1` permite reproducir la prueba de tolerancia a fallos mediante la interrupción y recuperación de un nodo del clúster y finalmente, `infrastructure/init-cluster.sh` configura los índices de las colecciones.
+El código correspondiente a esta fase de optimización se encuentra disponible en el repositorio del proyecto, principalmente en `ingestion/consumer.py`, que contiene la implementación del consumidor WebSocket, inserción por lotes, reconexión automática, manejo de duplicados y registro de métricas. Además, `ingestion/prueba_continuidad.sh` (o `.ps1` en Windows) ejecuta las consultas para verificar la continuidad de los identificadores de operaciones agregadas de Binance, `ingestion/prueba_failover.sh` (o `.ps1` en Windows) permite reproducir la prueba de tolerancia a fallos mediante la interrupción y recuperación de un nodo del clúster y finalmente, `infrastructure/init-cluster.sh` configura los índices de las colecciones.
 
 Para ejecutar el consumidor, una vez inicializada la infraestructura y configuradas las variables de entorno, se utiliza:
 
+```bash
+.venv/bin/python ingestion/consumer.py        # macOS / Linux
+```
 ```powershell
-py ingestion/consumer.py
+.venv\Scripts\python ingestion\consumer.py     # Windows PowerShell
+```
+
+Y para verificar la continuidad de los identificadores tras una captura:
+
+```bash
+./ingestion/prueba_continuidad.sh             # macOS / Linux / WSL
+```
+```powershell
+.\ingestion\prueba_continuidad.ps1            # Windows PowerShell
 ```
 ## Hadoop/HDFS — Almacenamiento distribuido
 
