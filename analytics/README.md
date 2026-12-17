@@ -1,4 +1,4 @@
-# Fase 6, 7 y 8: Hive, Integración de Datos y Capa Analítica
+# Hive, Integración de Datos y Capa Analítica
 
 Este directorio contiene la infraestructura analítica con Apache Hive 4.0.0, la integración y carga de datos desde MongoDB hacia HDFS, el enriquecimiento con metadatos estáticos, la transformación a modelos analíticos y las consultas de detección de anomalías (*wash trading*).
 
