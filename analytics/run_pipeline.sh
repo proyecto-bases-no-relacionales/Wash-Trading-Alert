@@ -6,6 +6,12 @@
 #   ./analytics/run_pipeline.sh --validate # Además corre validación sintética de wash trading
 # ==============================================================================
 set -euo pipefail
+# Git Bash (Windows) convierte rutas como /tmp/x en C:/.../tmp/x al pasarlas a docker;
+# esto lo desactiva. No tiene efecto en macOS/Linux.
+export MSYS_NO_PATHCONV=1
+# Con la conversión desactivada, las rutas del host para `docker cp` se pasan en formato
+# Windows (C:/...) explícitamente; en macOS/Linux la ruta queda igual.
+host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -113,7 +119,7 @@ if [ "$RUN_VALIDATE" = "true" ]; then
   echo "=========================================================="
   echo "4/4 Ejecutando validación sintética de wash trading..."
   echo "=========================================================="
-  docker cp "$SCRIPT_DIR/04_validate_wash_trading.sql" "$HIVE_CONTAINER":/tmp/04_validate_wash_trading.sql
+  docker cp "$(host_path "$SCRIPT_DIR/04_validate_wash_trading.sql")" "$HIVE_CONTAINER":/tmp/04_validate_wash_trading.sql
   docker exec -e HADOOP_CLIENT_OPTS="-Xmx128m" "$HIVE_CONTAINER" beeline \
     -u "jdbc:hive2://localhost:10000/binance_analytics" \
     -n hive -p hive \

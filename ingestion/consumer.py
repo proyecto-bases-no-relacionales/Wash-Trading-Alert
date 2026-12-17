@@ -1,5 +1,6 @@
 
 import asyncio
+import signal
 import csv
 import json
 import os
@@ -183,7 +184,10 @@ async def main():
                 async with websockets.connect(
                     URL,
                     ping_interval=20,
-                    ping_timeout=20
+                    ping_timeout=20,
+                    # Al detener (Ctrl+C), no esperar los 10 s por defecto a que Binance
+                    # confirme el cierre: así el guardado final de buffers corre enseguida.
+                    close_timeout=2
                 ) as ws:
 
                     print("Connected to Binance. Saving batches...")
@@ -284,6 +288,15 @@ async def main():
 
 
 if __name__ == "__main__":
+    # Garantiza que Ctrl+C (SIGINT) detenga el consumidor guardando los buffers, aunque
+    # el proceso padre lo haya lanzado con SIGINT ignorado (p. ej. en segundo plano).
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+
+    # En Windows el dashboard detiene el consumidor con CTRL_BREAK_EVENT (no puede
+    # enviar SIGINT a otro proceso); se trata igual que Ctrl+C para guardar los buffers.
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
+
     try:
         asyncio.run(main())
 

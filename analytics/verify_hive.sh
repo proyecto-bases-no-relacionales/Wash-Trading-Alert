@@ -4,6 +4,12 @@
 # Optimizado para minimizar arranques de JVM de Beeline (2 sesiones en vez de 5)
 # ==============================================================================
 set -euo pipefail
+# Git Bash (Windows) convierte rutas como /tmp/x en C:/.../tmp/x al pasarlas a docker;
+# esto lo desactiva. No tiene efecto en macOS/Linux.
+export MSYS_NO_PATHCONV=1
+# Con la conversión desactivada, las rutas del host para `docker cp` se pasan en formato
+# Windows (C:/...) explícitamente; en macOS/Linux la ruta queda igual.
+host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HIVE_CONTAINER=${HIVE_CONTAINER:-proyecto-hive-server2}
@@ -43,8 +49,8 @@ LIMIT 10;
 EOF
 
 chmod 644 "$TMP_RAW" "$TMP_TRF"
-docker cp "$TMP_RAW" "$HIVE_CONTAINER":/tmp/verify_raw.sql
-docker cp "$TMP_TRF" "$HIVE_CONTAINER":/tmp/verify_transform.sql
+docker cp "$(host_path "$TMP_RAW")" "$HIVE_CONTAINER":/tmp/verify_raw.sql
+docker cp "$(host_path "$TMP_TRF")" "$HIVE_CONTAINER":/tmp/verify_transform.sql
 
 echo "=========================================================="
 echo "1/2 Creando tablas RAW + verificando conteos y muestra..."

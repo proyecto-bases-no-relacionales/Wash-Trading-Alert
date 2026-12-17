@@ -4,6 +4,9 @@
 # Optimizado: ejecuta cada consulta Q1-Q7 una sola vez (sin duplicar trabajos Tez)
 # ==============================================================================
 set -euo pipefail
+# Git Bash (Windows) convierte rutas como /tmp/x en C:/.../tmp/x al pasarlas a docker;
+# esto lo desactiva. No tiene efecto en macOS/Linux.
+export MSYS_NO_PATHCONV=1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HIVE_CONTAINER=${HIVE_CONTAINER:-proyecto-hive-server2}
@@ -155,9 +158,14 @@ echo ""
 echo "=========================================================="
 echo "2/2 Generando gráficas (docs/charts/) y linaje (docs/data_lineage.md)..."
 echo "=========================================================="
-PYTHON_BIN="python3"
-if [ -x "$SCRIPT_DIR/../.venv/bin/python3" ]; then
-  PYTHON_BIN="$SCRIPT_DIR/../.venv/bin/python3"
+# Busca primero el .venv del proyecto (macOS/Linux: bin/python3, Windows/Git Bash:
+# Scripts/python.exe) y luego python3/python del sistema.
+PYTHON_BIN=""
+for candidate in "$SCRIPT_DIR/../.venv/bin/python3" "$SCRIPT_DIR/../.venv/Scripts/python.exe"; do
+  if [ -x "$candidate" ]; then PYTHON_BIN="$candidate"; break; fi
+done
+if [ -z "$PYTHON_BIN" ]; then
+  PYTHON_BIN="$(command -v python3 || command -v python || echo python3)"
 fi
 
 if "$PYTHON_BIN" -c "import matplotlib" >/dev/null 2>&1; then
