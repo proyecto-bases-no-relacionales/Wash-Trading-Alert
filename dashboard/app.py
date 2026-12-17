@@ -17,6 +17,7 @@ import csv
 import json
 import mimetypes
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -47,6 +48,41 @@ STATIC_DIR = DASHBOARD_DIR / "static"
 CHARTS_DIR = ROOT_DIR / "docs" / "charts"
 METRICS_DIR = ROOT_DIR / "ingestion" / "metrics"
 RESULTS_DIR = ROOT_DIR / "analytics" / "results"
+
+IS_WINDOWS = os.name == "nt"
+
+
+def find_bash() -> str | None:
+    """Devuelve el bash a usar para los scripts .sh.
+
+    En macOS/Linux es el bash del sistema. En Windows se busca Git Bash (incluido en
+    Git for Windows); se evita C:\\Windows\\System32\\bash.exe porque ese es WSL, que no
+    ve la misma ruta del repositorio ni necesariamente el mismo Docker.
+    """
+    if not IS_WINDOWS:
+        return shutil.which("bash") or "bash"
+    candidates = []
+    git = shutil.which("git")
+    if git:
+        git_root = Path(git).resolve().parent.parent  # ...\Git\cmd\git.exe -> ...\Git
+        candidates += [git_root / "bin" / "bash.exe", git_root / "usr" / "bin" / "bash.exe"]
+    for env_var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(env_var)
+        if base:
+            candidates += [Path(base) / "Git" / "bin" / "bash.exe", Path(base) / "Programs" / "Git" / "bin" / "bash.exe"]
+    on_path = shutil.which("bash")
+    if on_path and "system32" not in on_path.lower():
+        candidates.append(Path(on_path))
+    for c in candidates:
+        if c.is_file():
+            return str(c)
+    return None
+
+
+BASH_MISSING_MSG = (
+    "No se encontró Git Bash. En Windows, instala Git for Windows (https://git-scm.com/download/win) "
+    "para poder ejecutar los scripts .sh desde el dashboard."
+)
 
 load_dotenv(ROOT_DIR / ".env")
 
@@ -101,12 +137,24 @@ class ProcessManager:
 
     def get_external_consumer_pids(self) -> list[int]:
         managed_pid = self.consumer_proc.pid if self.consumer_proc and self.consumer_proc.poll() is None else -1
+        if IS_WINDOWS:
+            # Windows no tiene pgrep: se consulta la línea de comandos de los procesos vía CIM.
+            cmd = [
+                "powershell", "-NoProfile", "-Command",
+                "Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" "
+                "| Where-Object { $_.CommandLine -like '*ingestion?consumer.py*' } "
+                "| Select-Object -ExpandProperty ProcessId",
+            ]
+            timeout = 5
+        else:
+            cmd = ["pgrep", "-f", "ingestion/consumer.py"]
+            timeout = 1.5
         try:
             res = subprocess.run(
-                ["pgrep", "-f", "ingestion/consumer.py"],
+                cmd,
                 capture_output=True,
                 text=True,
-                timeout=1.5,
+                timeout=timeout,
                 check=False,
             )
             pids = []
@@ -116,6 +164,18 @@ class ProcessManager:
                     pid = int(tok)
                     if pid != managed_pid and pid != os.getpid():
                         pids.append(pid)
+            if not IS_WINDOWS and pids:
+                # pgrep -f también encuentra cualquier proceso cuyo comando mencione el archivo
+                # (un editor, `tail -f`, una terminal). Solo se aceptan procesos de Python,
+                # para no enviarle Ctrl+C a otro programa al pulsar "Detener".
+                ps = subprocess.run(
+                    ["ps", "-o", "pid=,comm=", "-p", ",".join(map(str, pids))],
+                    capture_output=True, text=True, timeout=1.5, check=False,
+                )
+                pids = [
+                    int(parts[0]) for parts in (l.split(None, 1) for l in ps.stdout.splitlines())
+                    if len(parts) == 2 and parts[0].isdigit() and "python" in parts[1].lower()
+                ]
             return pids
         except Exception:
             return []
@@ -143,6 +203,8 @@ class ProcessManager:
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
+                # En Windows, un grupo de procesos propio permite enviarle CTRL_BREAK_EVENT al detenerlo.
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
             )
             self.consumer_proc = proc
 
@@ -160,15 +222,25 @@ class ProcessManager:
         with self._lock:
             proc = self.consumer_proc
         if proc is not None and proc.poll() is None:
-            self._log_consumer("Enviando SIGINT para vaciar buffers pendientes en MongoDB y cerrar limpio...")
+            # SIGINT (Ctrl+C) en macOS/Linux; en Windows SIGINT no se puede enviar a otro proceso,
+            # así que se usa CTRL_BREAK_EVENT, que consumer.py trata igual que Ctrl+C.
+            stop_signal = signal.CTRL_BREAK_EVENT if IS_WINDOWS else signal.SIGINT
+            self._log_consumer("Enviando señal de cierre para vaciar buffers pendientes en MongoDB y cerrar limpio...")
             try:
-                proc.send_signal(signal.SIGINT)
+                proc.send_signal(stop_signal)
                 proc.wait(timeout=6)
             except subprocess.TimeoutExpired:
                 proc.terminate()
+                return True, "El consumidor no respondió a tiempo y se forzó su cierre (pueden perderse los últimos lotes)."
             return True, "Consumidor detenido limpiamente (buffers guardados)."
 
         ext = self.get_external_consumer_pids()
+        if ext and IS_WINDOWS:
+            # Forzar el cierre (TerminateProcess) perdería los buffers pendientes.
+            return False, (
+                f"El consumidor corre en otra terminal (PID {ext[0]}). "
+                "Detenlo con Ctrl+C en esa ventana para que guarde los lotes pendientes."
+            )
         if ext:
             try:
                 os.kill(ext[0], signal.SIGINT)
@@ -191,9 +263,15 @@ class ProcessManager:
             self.task_logs.clear()
             self._log_task(f"=== Iniciando tarea: {name} ===")
             self._log_task("$ " + " ".join(cmd))
+            env = os.environ.copy()
+            # Evita que Git Bash (Windows) convierta rutas como /tmp/x en C:/.../tmp/x
+            # al pasarlas a docker exec. No tiene efecto en macOS/Linux.
+            env["MSYS_NO_PATHCONV"] = "1"
+            env["PYTHONUNBUFFERED"] = "1"
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(ROOT_DIR),
+                env=env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -433,7 +511,7 @@ def get_mongo_live_snapshot(mongos_running: bool) -> dict[str, Any]:
             t0 = time.perf_counter()
             latest_trade = trades_col.find_one({"s": sym}, sort=[("T", -1)])
             query_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            latest_book = book_col.find_one({"s": sym}, sort=[("_id", -1)])
+            latest_book = book_col.find_one({"s": sym}, sort=[("ingested_at", -1)])  # usa el índice de la shard key {s, ingested_at}
 
             bid = float(latest_book["b"]) if latest_book and "b" in latest_book else None
             ask = float(latest_book["a"]) if latest_book and "a" in latest_book else None
@@ -786,31 +864,35 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": ok, "message": msg})
             return
 
-        if route == "/api/action/demo-exam":
-            ok, msg = PROC_MGR.start_background_task(
-                "Demo Rápida Examen (analytics/demo_exam.sh)",
-                ["bash", str(ROOT_DIR / "analytics" / "demo_exam.sh")],
-            )
-            self._send_json({"ok": ok, "message": msg})
-            return
-
-        if route == "/api/action/run-pipeline":
-            ok, msg = PROC_MGR.start_background_task(
-                "Pipeline Analítico Completo (MongoDB → HDFS → Hive Parquet + Validación 4/4)",
-                ["bash", str(ROOT_DIR / "analytics" / "run_pipeline.sh"), "--validate"],
-            )
+        if route in ("/api/action/demo-exam", "/api/action/run-pipeline"):
+            bash = find_bash()
+            if bash is None:
+                self._send_json({"ok": False, "message": BASH_MISSING_MSG})
+                return
+            if route == "/api/action/demo-exam":
+                name = "Demo Rápida Examen (analytics/demo_exam.sh)"
+                cmd = [bash, str(ROOT_DIR / "analytics" / "demo_exam.sh")]
+            else:
+                name = "Pipeline Analítico Completo (MongoDB → HDFS → Hive Parquet + Validación 4/4)"
+                cmd = [bash, str(ROOT_DIR / "analytics" / "run_pipeline.sh"), "--validate"]
+            ok, msg = PROC_MGR.start_background_task(name, cmd)
             self._send_json({"ok": ok, "message": msg})
             return
 
         if route == "/api/action/start-stacks":
-            cmd_str = (
-                "docker compose -f infrastructure/docker-compose.yml up -d && "
-                "docker compose -f hadoop/docker-compose.yml up -d && "
-                "docker compose -f analytics/docker-compose.hive.yml up -d"
+            # Se ejecuta con Python en vez de bash para que funcione igual en Windows, macOS y Linux.
+            script = (
+                "import subprocess, sys\n"
+                "for f in ('infrastructure/docker-compose.yml', 'hadoop/docker-compose.yml', "
+                "'analytics/docker-compose.hive.yml'):\n"
+                "    print('$ docker compose -f ' + f + ' up -d', flush=True)\n"
+                "    rc = subprocess.call(['docker', 'compose', '-f', f, 'up', '-d'])\n"
+                "    if rc != 0:\n"
+                "        sys.exit(rc)\n"
             )
             ok, msg = PROC_MGR.start_background_task(
                 "Arranque de los 16 contenedores (MongoDB + HDFS + Hive)",
-                ["bash", "-c", cmd_str],
+                [sys.executable, "-c", script],
             )
             self._send_json({"ok": ok, "message": msg})
             return

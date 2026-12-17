@@ -709,7 +709,7 @@
     <section class="section-card">
       <div class="section-header">
         <div class="section-title">
-          <span>Resultados Analíticos Apache Hive 4 (Parquet) — Detección de Wash Trading (`Q1` a `Q7`)</span>
+          <span>Resultados Analíticos Apache Hive 4 (Parquet) — Detección de Wash Trading (Q1 a Q7)</span>
         </div>
         <div class="tabs">
           <button class="tab-btn active" onclick="switchAnalyticsTab('q5', this)">Q5 & Q6: Ranking Calidad</button>
@@ -1086,7 +1086,7 @@
             <tr>
               <td><b>${r.symbol}</b></td>
               <td>${r.asset_name} <span style="color:var(--muted); font-size:0.74rem;">· ${r.category}</span></td>
-              <td class="num">${r.minutes_analyzed}</td>
+              <td class="num">${fmtInt(r.total_minutes)}</td>
               <td class="num">${fmtInt(r.total_trades)}</td>
               <td class="num">$${fmtMoney(r.total_volume_usdt)}</td>
               <td class="num">${sp} bps</td>
@@ -1146,7 +1146,7 @@
         document.getElementById('tableQ4').innerHTML = (data.q4_hourly_anomalies || []).map(r => `
           <tr>
             <td><b>${String(r.hour_utc).padStart(2, '0')}:00 UTC</b></td>
-            <td class="num">${r.total_symbol_minutes}</td>
+            <td class="num">${fmtInt(r.total_windows)}</td>
             <td class="num">${fmtInt(r.total_trades)}</td>
             <td class="num">$${fmtMoney(r.total_volume_usdt)}</td>
             <td class="num">${r.avg_anomaly_score}</td>
