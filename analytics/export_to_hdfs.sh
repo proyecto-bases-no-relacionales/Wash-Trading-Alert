@@ -4,6 +4,12 @@
 # Fase 6 y Fase 7: Hive e integración de datos
 # ==============================================================================
 set -euo pipefail
+# Git Bash (Windows) convierte rutas como /tmp/x en C:/.../tmp/x al pasarlas a docker;
+# esto lo desactiva. No tiene efecto en macOS/Linux.
+export MSYS_NO_PATHCONV=1
+# Con la conversión desactivada, las rutas del host para `docker cp` se pasan en formato
+# Windows (C:/...) explícitamente; en macOS/Linux la ruta queda igual.
+host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -74,9 +80,9 @@ echo ""
 echo "=========================================================="
 echo "3/4 Transfiriendo archivos al NameNode ($NAMENODE_CONTAINER)..."
 echo "=========================================================="
-docker cp "$TRADES_FILE" "$NAMENODE_CONTAINER":/tmp/trades.json
-docker cp "$BOOK_FILE" "$NAMENODE_CONTAINER":/tmp/book.json
-docker cp "$STATIC_METADATA_FILE" "$NAMENODE_CONTAINER":/tmp/token_metadata.csv
+docker cp "$(host_path "$TRADES_FILE")" "$NAMENODE_CONTAINER":/tmp/trades.json
+docker cp "$(host_path "$BOOK_FILE")" "$NAMENODE_CONTAINER":/tmp/book.json
+docker cp "$(host_path "$STATIC_METADATA_FILE")" "$NAMENODE_CONTAINER":/tmp/token_metadata.csv
 
 echo ""
 echo "=========================================================="

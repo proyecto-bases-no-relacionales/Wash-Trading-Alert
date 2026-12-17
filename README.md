@@ -326,7 +326,21 @@ El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
 4. Inserta los eventos de `aggTrade` en la colección `trades` y los de `bookTicker` en la colección `book`, autenticándose como el usuario `ingestor` a través del router `mongos`.
 ## Cómo Ejecutar el Proyecto
 
-**Requisitos:** Docker Desktop (mínimo 4 GB de RAM asignados), Python 3.11+ y Git.
+**Requisitos:** Docker Desktop, Python 3.11+ y Git.
+
+**Memoria para Docker** (Docker Desktop → *Settings* → *Resources* → *Memory*). Medido con los 16 contenedores encendidos y sin carga: **~2.7 GB**.
+
+| Memoria asignada a Docker | Qué funciona |
+| :--- | :--- |
+| ~4 GB (mínimo; valor por defecto en una Mac de 8 GB) | Probado con 3.8 GB: arrancan los 16 contenedores y el dashboard. Con menos de 5.5 GB, `run_pipeline.sh` detiene MongoDB mientras corre Hive y lo vuelve a encender al terminar. |
+| ≥ 6 GB (recomendado) | Todo funciona sin pausas. En la práctica requiere una computadora con 12 GB de RAM o más. |
+
+**Windows:** todos los scripts `.sh` (pasos 4, 5, 7 y 10) se ejecutan en **Git Bash**, que viene con [Git for Windows](https://git-scm.com/download/win); no funcionan en PowerShell ni en CMD. Los comandos de Python (pasos 2, 6 y 11) funcionan en ambas terminales. Los scripts ya desactivan la conversión automática de rutas de Git Bash (`MSYS_NO_PATHCONV=1`), que de otro modo rompería comandos como `docker exec ... /tmp/archivo`. El dashboard busca Git Bash por su cuenta para sus botones de demo y pipeline.
+
+| Paso | macOS / Linux | Windows (Git Bash) | Windows (PowerShell) |
+| :--- | :--- | :--- | :--- |
+| Activar el entorno virtual | `source .venv/bin/activate` | `source .venv/Scripts/activate` | `.venv\Scripts\Activate.ps1` |
+| Ejecutar un script `.sh` | `./script.sh` | `./script.sh` | *(usar Git Bash)* |
 
 1. Clonar el repositorio:
    ```bash
@@ -339,7 +353,7 @@ El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
    source .venv/bin/activate
    pip install -r requirements.txt
    ```
-   *(En Windows PowerShell activar con `.venv\Scripts\Activate.ps1`.)*
+   *(En Windows usar `python` en lugar de `python3` y activar según la tabla de arriba.)*
 3. Crear el archivo de contraseñas a partir de la plantilla y definir credenciales seguras:
    ```bash
    cp .env.example .env
@@ -349,7 +363,7 @@ El script `ingestion/consumer.py` implementa la ingesta hacia MongoDB:
    openssl rand -base64 756 > infrastructure/mongo-keyfile
    chmod 400 infrastructure/mongo-keyfile
    ```
-5. Levantar e inicializar el clúster distribuido de MongoDB (10 contenedores, ejecutar `init-cluster.sh` solo la primera vez):
+5. Levantar e inicializar el clúster distribuido de MongoDB (10 contenedores). `init-cluster.sh` se ejecuta solo la primera vez y espera por sí mismo a que todos los nodos estén listos, así que puede correrse justo después de `docker compose up -d`:
    ```bash
    cd infrastructure
    docker compose up -d

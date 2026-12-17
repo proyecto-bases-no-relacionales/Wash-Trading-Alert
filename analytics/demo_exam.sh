@@ -4,6 +4,9 @@
 # Muestra al profesor todas las capas corriendo: Docker + RAM, HDFS, RBAC y Hive
 # ==============================================================================
 set -euo pipefail
+# Git Bash (Windows) convierte rutas como /tmp/x en C:/.../tmp/x al pasarlas a docker;
+# esto lo desactiva. No tiene efecto en macOS/Linux.
+export MSYS_NO_PATHCONV=1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
