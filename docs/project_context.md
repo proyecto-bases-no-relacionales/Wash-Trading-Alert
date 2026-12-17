@@ -38,8 +38,8 @@
 | **1. Selección del stream** (datos reales, ≥10 atributos, ≥1 ev/s, org/repo, diccionario, variables, ética) | ✅ 100% | `README.md` (8,309 eventos en 60 s = 138.5 ev/s), `ingestion/explore_stream.py` | Completo en código y documentación. |
 | **2. Infraestructura y Configuración** (NoSQL con replicación+sharding, OLAP, RBAC, diagramas, CAP) | ✅ 100% | `infrastructure/`, `hadoop/`, `analytics/docker-compose.hive.yml`, `analytics/Dockerfile.hive`, `analytics/conf/*.xml`, `README.md` (CP + diagramas) | Completo y verificado en Docker (16 contenedores). |
 | **3. Capa de Ingesta** (consumidor directo, verdad operativa baja latencia, pruebas de carga sin pérdida, resiliencia/failover) | ✅ 100% | `ingestion/consumer.py`, `prueba_continuidad.ps1`, `prueba_failover.ps1` (autenticado con `.env`), `.explain("executionStats")` y pruebas reales (833,419 eventos + failover) en `README.md` | Mostrar demo en vivo o video corto del failover durante la presentación final. |
-| **4. Procesamiento Analítico** (limpieza, enriquecimiento con dataset estático, transformación a modelo analítico, pruebas y docs) | ✅ 100% verificado en vivo | `analytics/data/token_metadata.csv`, `01_create_raw_tables.sql`, `02_clean_and_transform.sql` (`PARQUET SNAPPY`), `04_validate_wash_trading.sql` (`PASS 4/4` y `0/4`), `run_pipeline.sh`, `analytics/README.md` | Completo y probado end-to-end sobre 2.32M de eventos reales. |
-| **5. Análisis de Resultados** (≥5 consultas complejas ejecutadas, trazabilidad/linaje comparativo, hallazgos técnicos + impacto de negocio en `README.md`, gráficas) | ✅ 100% verificado en vivo | `analytics/03_analytical_queries.sql` (`Q1`–`Q7` ejecutadas sobre 191,601 `trades` + 2,137,881 `book`), 4 gráficas en `docs/charts/*.png`, `docs/data_lineage.md`, tablas y hallazgos de `Q1`–`Q7` en `README.md` | Completo en código, gráficas y `README.md`. |
+| **4. Procesamiento Analítico** (limpieza, enriquecimiento con dataset estático, transformación a modelo analítico, pruebas y docs) | ✅ 100% verificado en vivo | `analytics/data/token_metadata.csv`, `01_create_raw_tables.sql`, `02_clean_and_transform.sql` (`PARQUET SNAPPY`), `04_validate_wash_trading.sql` (`PASS 4/4` y `0/4`), `run_pipeline.sh`, `analytics/README.md` | Completo y probado end-to-end sobre 49.21M de eventos reales. |
+| **5. Análisis de Resultados** (≥5 consultas complejas ejecutadas, trazabilidad/linaje comparativo, hallazgos técnicos + impacto de negocio en `README.md`, gráficas) | ✅ 100% verificado en vivo | `analytics/03_analytical_queries.sql` (`Q1`–`Q7` ejecutadas sobre 3,695,159 `trades` + 45,514,177 `book`), 4 gráficas en `docs/charts/*.png`, diagramas en `docs/images/*.png`, `docs/data_lineage.md`, tablas y hallazgos de `Q1`–`Q7` en `README.md` | Completo en código, gráficas, diagramas y `README.md`. |
 
 ---
 
@@ -57,7 +57,7 @@
 ## 5. Estado de Entrega: Repositorio y `README.md` Completos (Falta Solo Presentación)
 
 1. **Repositorio funcional (40%) y `README.md` (30%) — ✅ COMPLETADOS:**
-   - Pipeline real ejecutado sobre **2,329,482 eventos** de Binance Spot (`191,601 trades` + `2,137,881 book`, ~176.77M USDT en 94 minutos y 4 horas UTC).
+   - Pipeline real ejecutado sobre **49,209,336 eventos** de Binance Spot (`3,695,159 trades` + `45,514,177 book`, ~3,117.15M USDT en 1,698 minutos distintos / 8,488 ventanas minuto-activo a lo largo de 23 horas UTC).
    - `requirements.txt` actualizado (`websockets`, `pymongo`, `python-dotenv`, `matplotlib`, `certifi`).
    - `ingestion/prueba_failover.ps1` autenticado automáticamente con `.env` para funcionar con `--keyFile`.
    - `README.md` pulido de extremo a extremo: guía reproducible completa (pasos 1 a 10), medición real de `explore_stream.py` (`8,309` eventos en 60 s), estructura actualizada del repositorio, 4 gráficas PNG y resultados explícitos de las 7 consultas (`Q1`–`Q7`) + validación sintética `4/4`.

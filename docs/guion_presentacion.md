@@ -15,8 +15,8 @@
 | 0:00–2:00 | Integrante 1 | Problema y stream | Wash trading; Binance `aggTrade` + `bookTicker`, 5 pares, 14 atributos, 138.5 ev/s (8,309 en 60 s). Un evento JSON crudo. |
 | 2:00–6:00 | Integrante 2 | Ingesta MongoDB | Diagrama de arquitectura; 3 config + 2 shards × 3 nodos + mongos; `w: majority`; RBAC (admin / ingestor / analyst); CAP = CP. **Demo failover**: `docker stop` del primario, nuevo primario en segundos, consumidor sigue. Prueba de carga: 833,419 recibidos = 833,419 guardados. |
 | 6:00–10:00 | Integrante 3 (Hive) | Capa analítica | MongoDB → `mongoexport` (analyst) → HDFS (2 DataNodes, replicación 2) → Hive. Tablas raw → clean → enriched → `features_1min` (Parquet). Ejecutar `./analytics/demo_exam.sh`. |
-| 10:00–13:30 | Integrante 4 | Resultados | Gráficas Q1–Q6; hallazgos (BTC 0.00012 repetido 13,729 veces; BTC 6.67x volumen con ΔP 0.0064%); validación sintética 4/4 vs 0/4. |
-| 13:30–15:00 | Todos | Linaje y cierre | Un trade SOLUSDT: raw → clean → enriched → `anomaly_score 4/4`. Limitaciones y ética. |
+| 10:00–13:30 | Integrante 4 | Resultados | Gráficas Q1–Q6; hallazgos (BTC 0.00012 repetido 264,775 veces; BTC 15.95x volumen con ΔP +0.00166%; 2,212 ventanas alerta ≥3); validación sintética 4/4 vs 0/4. |
+| 13:30–15:00 | Todos | Linaje y cierre | Un trade ETHUSDT (`2151098804`): raw → clean → enriched → `anomaly_score 4/4`. Limitaciones y ética. |
 
 ## Guion del integrante de Hive (≈4 min)
 "Mi parte conecta MongoDB con la analítica. Exporto con el usuario de solo lectura `analyst`, por mínimo privilegio, y cargo los JSON a HDFS, que replica cada bloque en dos DataNodes. Hive lee esos archivos con tablas externas (raw) sin duplicar datos. Luego limpio: parseo el JSON, convierto precio y cantidad a decimal, deduplico por símbolo e ID de trade y calculo el spread. Enriquezco con un CSV estático de metadatos de los tokens. Por último agrego por minuto y par: volumen, % de tamaños repetidos, % de compradores agresivos y un `anomaly_score` de 0 a 4. Guardo todo en Parquet con Snappy, por eso las consultas son rápidas. Se corre con un comando, `run_pipeline.sh`, y lo valido con un wash trading sintético que da 4/4 contra 0/4 en uno orgánico."
@@ -29,7 +29,7 @@
 - **¿Por qué Hive y no Spark?** SQL declarativo sobre HDFS, suficiente para limpieza y agregación; cumple OLAP.
 - **¿Por qué Parquet?** Columnar y comprimido: lee solo las columnas necesarias.
 - **¿Qué tan confiable es el `anomaly_score`?** Es probabilístico: el stream no trae IDs de cuenta; es una sospecha, no una prueba.
-- **¿Qué limitaciones hay?** Ventana corta (94 min), 5 pares líquidos, una sola fuente.
+- **¿Qué limitaciones hay?** Ventana acotada (~2 días / 1,698 min efectivos), 5 pares líquidos, una sola fuente.
 - **¿Seguridad?** Keyfile entre nodos, RBAC, `.env` y keyfile fuera de Git.
 
 ## Ensayo
