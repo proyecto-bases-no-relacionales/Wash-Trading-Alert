@@ -535,8 +535,13 @@ def get_mongo_live_snapshot(mongos_running: bool) -> dict[str, Any]:
                 }
             )
 
-        recent_cursor = trades_col.find({}, sort=[("T", -1)], limit=18)
-        recent_trades = [serialize_doc(d) for d in recent_cursor]
+        # Una consulta por par usa el índice {s: 1, T: -1} (lee 18 documentos por par);
+        # un find({}) ordenado por T sin filtrar por s recorría toda la colección.
+        recent_docs = []
+        for sym in COINS:
+            recent_docs.extend(trades_col.find({"s": sym}, sort=[("T", -1)], limit=18))
+        recent_docs.sort(key=lambda d: d.get("T", 0), reverse=True)
+        recent_trades = [serialize_doc(d) for d in recent_docs[:18]]
 
         return {
             "connected": True,
