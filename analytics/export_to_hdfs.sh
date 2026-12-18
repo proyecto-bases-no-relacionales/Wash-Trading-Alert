@@ -14,10 +14,11 @@ host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# 1. Cargar credenciales desde .env (tolerando finales de línea CRLF de Windows)
+# 1. Cargar credenciales desde .env (tolerando finales de línea CRLF de Windows).
+#    eval y no `source <(...)`: macOS trae bash 3.2, donde source de una sustitución de procesos no carga nada.
 if [ -f "$ROOT_DIR/.env" ]; then
   # shellcheck disable=SC1090
-  source <(tr -d '\r' < "$ROOT_DIR/.env")
+  eval "$(tr -d '\r' < "$ROOT_DIR/.env")"
 else
   echo "Error: No se encontró el archivo .env en $ROOT_DIR"
   exit 1

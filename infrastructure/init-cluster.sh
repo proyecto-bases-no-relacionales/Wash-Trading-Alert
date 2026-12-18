@@ -11,7 +11,8 @@ export MSYS_NO_PATHCONV=1
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # Passwords come from ../.env (never commit that file). Strip Windows CRLF line endings.
-source <(tr -d '\r' < ../.env)
+# eval, not `source <(...)`: macOS ships bash 3.2, where sourcing a process substitution loads nothing.
+eval "$(tr -d '\r' < ../.env)"
 
 # `docker compose up -d` returns as soon as the containers start, before mongod
 # accepts connections. These helpers poll instead of assuming a fixed delay.
