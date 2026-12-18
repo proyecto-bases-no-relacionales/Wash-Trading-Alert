@@ -493,9 +493,19 @@ def get_latest_ingestion_metrics() -> dict[str, Any]:
     }
 
 
-def get_mongo_live_snapshot(mongos_running: bool) -> dict[str, Any]:
+def get_mongo_live_snapshot(mongos_running: bool, chart_symbol: str = "BTCUSDT") -> dict[str, Any]:
+    if chart_symbol not in COINS:
+        chart_symbol = "BTCUSDT"
     if not mongos_running:
-        return {"connected": False, "trades_count": 0, "book_count": 0, "tickers": [], "recent_trades": []}
+        return {
+            "connected": False,
+            "trades_count": 0,
+            "book_count": 0,
+            "tickers": [],
+            "recent_trades": [],
+            "chart_symbol": chart_symbol,
+            "price_series": [],
+        }
 
     try:
         client = get_analyst_client()
@@ -543,6 +553,25 @@ def get_mongo_live_snapshot(mongos_running: bool) -> dict[str, Any]:
         recent_docs.sort(key=lambda d: d.get("T", 0), reverse=True)
         recent_trades = [serialize_doc(d) for d in recent_docs[:18]]
 
+        # Últimos 40 trades del par seleccionado usando índice {s: 1, T: -1} para gráfica en vivo
+        series_cursor = trades_col.find(
+            {"s": chart_symbol},
+            {"_id": 0, "p": 1, "q": 1, "T": 1, "m": 1, "a": 1},
+            sort=[("T", -1)],
+            limit=40,
+        )
+        price_series = [
+            {
+                "t": int(d.get("T", 0)),
+                "p": float(d.get("p", 0)),
+                "q": float(d.get("q", 0)),
+                "m": bool(d.get("m", False)),
+                "a": d.get("a"),
+            }
+            for d in reversed(list(series_cursor))
+            if d.get("p") is not None
+        ]
+
         return {
             "connected": True,
             "trades_count": trades_count,
@@ -550,6 +579,8 @@ def get_mongo_live_snapshot(mongos_running: bool) -> dict[str, Any]:
             "total_events": trades_count + book_count,
             "tickers": tickers,
             "recent_trades": recent_trades,
+            "chart_symbol": chart_symbol,
+            "price_series": price_series,
         }
     except Exception as exc:
         return {
@@ -559,6 +590,8 @@ def get_mongo_live_snapshot(mongos_running: bool) -> dict[str, Any]:
             "book_count": 0,
             "tickers": [],
             "recent_trades": [],
+            "chart_symbol": chart_symbol,
+            "price_series": [],
         }
 
 
@@ -795,6 +828,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if route == "/api/status":
+            qs = urllib.parse.parse_qs(parsed.query)
+            chart_symbol = qs.get("symbol", ["BTCUSDT"])[0].upper()
             topo = get_docker_topology()
             mongos_up = any(
                 c["name"] == "infrastructure-mongos-1" and c["running"]
@@ -816,7 +851,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         ),
                     },
                     "metrics": get_latest_ingestion_metrics(),
-                    "mongodb": get_mongo_live_snapshot(mongos_up),
+                    "mongodb": get_mongo_live_snapshot(mongos_up, chart_symbol=chart_symbol),
                     "task": {
                         "running": PROC_MGR.is_task_running(),
                         "name": PROC_MGR.task_name,

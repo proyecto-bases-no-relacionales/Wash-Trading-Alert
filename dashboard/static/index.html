@@ -306,7 +306,74 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
-      transition: border-color 0.25s;
+      transition: border-color 0.2s, transform 0.15s;
+      cursor: pointer;
+    }
+    .ticker-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .ticker-card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 8px 20px rgba(56, 189, 248, 0.12);
+    }
+
+    /* Gráficas dinámicas SVG + Tooltip */
+    .dyn-chart-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 600px) {
+      .dyn-chart-grid { grid-template-columns: 1fr; }
+    }
+    .dyn-chart-box {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .dyn-chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .dyn-chart-title {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .dyn-chart-sub {
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+    .dyn-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      background: #090e18;
+      border: 1px solid rgba(38, 53, 84, 0.85);
+      border-radius: 8px;
+    }
+    .svg-interactive { cursor: pointer; transition: opacity 0.15s ease; }
+    .svg-interactive:hover { opacity: 0.85; filter: brightness(1.18); }
+
+    #chartTooltip {
+      position: fixed;
+      z-index: 999;
+      pointer-events: none;
+      display: none;
+      background: rgba(9, 14, 24, 0.96);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 0.77rem;
+      color: var(--text);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+      max-width: 280px;
+      line-height: 1.45;
     }
     .ticker-top {
       display: flex;
@@ -655,6 +722,45 @@
       </div>
     </section>
 
+    <!-- Gráficas Dinámicas en Tiempo Real (se actualizan cada 2s) -->
+    <section class="section-card">
+      <div class="section-header">
+        <div class="section-title">
+          <span>Gráficas Dinámicas en Tiempo Real</span>
+          <span class="pill pill-green">Actualización en vivo (2s) · Hover interactivo</span>
+        </div>
+        <div class="tabs" id="liveCoinSelector">
+          <button class="tab-btn active" onclick="selectLiveCoin('BTCUSDT', this)">BTCUSDT</button>
+          <button class="tab-btn" onclick="selectLiveCoin('ETHUSDT', this)">ETHUSDT</button>
+          <button class="tab-btn" onclick="selectLiveCoin('BNBUSDT', this)">BNBUSDT</button>
+          <button class="tab-btn" onclick="selectLiveCoin('SOLUSDT', this)">SOLUSDT</button>
+          <button class="tab-btn" onclick="selectLiveCoin('XRPUSDT', this)">XRPUSDT</button>
+        </div>
+      </div>
+      <div class="dyn-chart-grid">
+        <div class="dyn-chart-box">
+          <div class="dyn-chart-head">
+            <div>
+              <div class="dyn-chart-title" id="livePriceTitle">Precio y Volumen en Vivo — BTCUSDT</div>
+              <div class="dyn-chart-sub">Últimas 40 operaciones desde MongoDB (verde = Taker Buy · rojo = Maker Sell)</div>
+            </div>
+            <span class="pill pill-blue" id="livePriceRange">Esperando datos...</span>
+          </div>
+          <div id="livePriceChartWrap"></div>
+        </div>
+        <div class="dyn-chart-box">
+          <div class="dyn-chart-head">
+            <div>
+              <div class="dyn-chart-title">Caudal de Ingesta (ev/s) y Latencia IXSCAN (ms)</div>
+              <div class="dyn-chart-sub">Serie dinámica en vivo (verde = eventos/s · azul = latencia promedio MongoDB)</div>
+            </div>
+            <span class="pill pill-green" id="liveThroughputBadge">En espera</span>
+          </div>
+          <div id="liveThroughputChartWrap"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Cinta de Trades en Vivo + Consola de Ejecución / RBAC -->
     <section class="two-col">
       <div class="section-card">
@@ -717,7 +823,7 @@
           <button class="tab-btn" onclick="switchAnalyticsTab('q23', this)">Q2 & Q3: Lotes Repetidos y ΔP≈0</button>
           <button class="tab-btn" onclick="switchAnalyticsTab('q4', this)">Q4: Tendencia Horaria</button>
           <button class="tab-btn" onclick="switchAnalyticsTab('q7', this)">Q7: Trazabilidad (4 Capas)</button>
-          <button class="tab-btn" onclick="switchAnalyticsTab('charts', this)">Gráficas PNG</button>
+          <button class="tab-btn" onclick="switchAnalyticsTab('charts', this)">📊 Gráficas Dinámicas</button>
         </div>
       </div>
 
@@ -828,12 +934,71 @@
         <div class="lineage-grid" id="lineageCards"></div>
       </div>
 
-      <!-- Tab Charts -->
+      <!-- Tab Charts (Dinámicas Interactivas + PNGs exportados) -->
       <div id="anaPane_charts" class="tab-pane">
-        <div class="charts-grid" id="chartsGallery"></div>
+        <div class="dyn-chart-grid">
+          <div class="dyn-chart-box">
+            <div class="dyn-chart-head">
+              <div>
+                <div class="dyn-chart-title">Q5: Calidad de Volumen vs. % Tamaños Repetidos</div>
+                <div class="dyn-chart-sub">Pasa el cursor sobre cada barra para ver volumen USDT y categoría</div>
+              </div>
+              <span class="pill pill-blue">Interactiva SVG</span>
+            </div>
+            <div id="dynChartQ5"></div>
+          </div>
+          <div class="dyn-chart-box">
+            <div class="dyn-chart-head">
+              <div>
+                <div class="dyn-chart-title">Q2: Lote Exacto Más Repetido por Activo</div>
+                <div class="dyn-chart-sub">Huellas de order slicing detectadas por Hive</div>
+              </div>
+              <span class="pill pill-blue">Interactiva SVG</span>
+            </div>
+            <div id="dynChartQ2"></div>
+          </div>
+          <div class="dyn-chart-box">
+            <div class="dyn-chart-head">
+              <div>
+                <div class="dyn-chart-title">Q3: Alto Volumen con Impacto de Precio Casi Nulo</div>
+                <div class="dyn-chart-sub">Rojo = anomaly_score 4/4 · Ámbar = 3/4 (múltiplo vs media)</div>
+              </div>
+              <span class="pill pill-amber">Interactiva SVG</span>
+            </div>
+            <div id="dynChartQ3"></div>
+          </div>
+          <div class="dyn-chart-box">
+            <div class="dyn-chart-head">
+              <div>
+                <div class="dyn-chart-title">Q6: Spread Promedio (bps) vs. Anomaly Score</div>
+                <div class="dyn-chart-sub">Tamaño de burbuja proporcional al número de trades analizados</div>
+              </div>
+              <span class="pill pill-green">Interactiva SVG</span>
+            </div>
+            <div id="dynChartQ6"></div>
+          </div>
+        </div>
+        <div class="dyn-chart-box" style="margin-top:14px;">
+          <div class="dyn-chart-head">
+            <div>
+              <div class="dyn-chart-title">Q4: Tendencia Horaria de Ventanas con Alerta Alta y Anomaly Score</div>
+              <div class="dyn-chart-sub">Barras = ventanas con score ≥ 3 · Línea = anomaly score promedio por hora UTC</div>
+            </div>
+            <span class="pill pill-amber">Interactiva SVG</span>
+          </div>
+          <div id="dynChartQ4"></div>
+        </div>
+        <details style="margin-top:14px;">
+          <summary style="cursor:pointer; color:var(--muted); font-size:0.82rem; padding:6px 0;">
+            Ver también las 4 gráficas PNG estáticas exportadas para el README (Matplotlib)
+          </summary>
+          <div class="charts-grid" id="chartsGallery"></div>
+        </details>
       </div>
     </section>
   </main>
+
+  <div id="chartTooltip"></div>
 
   <script>
     function fmtInt(v) {
@@ -900,9 +1065,362 @@
       poly.setAttribute('points', pts.join(' '));
     }
 
+    let selectedLiveSymbol = 'BTCUSDT';
+    const livePerfBuffer = [];
+
+    const tooltipEl = document.getElementById('chartTooltip');
+    function showTip(evt, html) {
+      tooltipEl.innerHTML = html;
+      tooltipEl.style.display = 'block';
+      moveTip(evt);
+    }
+    function moveTip(evt) {
+      const pad = 14;
+      let left = evt.clientX + pad;
+      let top = evt.clientY + pad;
+      if (left + 270 > window.innerWidth) left = evt.clientX - 270;
+      if (top + 130 > window.innerHeight) top = evt.clientY - 120;
+      tooltipEl.style.left = left + 'px';
+      tooltipEl.style.top = top + 'px';
+    }
+    function hideTip() {
+      tooltipEl.style.display = 'none';
+    }
+
+    function selectLiveCoin(sym, btn) {
+      selectedLiveSymbol = sym;
+      document.querySelectorAll('#liveCoinSelector .tab-btn').forEach(b => {
+        b.classList.toggle('active', b.textContent.trim() === sym);
+      });
+      refreshLiveStatus();
+    }
+
+    function renderLivePriceChart(symbol, series) {
+      const wrap = document.getElementById('livePriceChartWrap');
+      document.getElementById('livePriceTitle').textContent = `Precio y Volumen en Vivo — ${symbol}`;
+      if (!series || series.length < 2) {
+        document.getElementById('livePriceRange').textContent = 'Sin serie en MongoDB';
+        wrap.innerHTML = '<div style="height:220px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:0.82rem; background:#090e18; border-radius:8px; border:1px solid var(--border);">Enciende MongoDB / Consumidor para ver la curva de precio en tiempo real.</div>';
+        return;
+      }
+
+      const W = 560, H = 225, padL = 62, padR = 16, padT = 16, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const prices = series.map(d => Number(d.p));
+      const qtys = series.map(d => Number(d.q));
+      const minP = Math.min(...prices);
+      const maxP = Math.max(...prices);
+      const spanP = (maxP - minP) || (maxP * 0.0005) || 1;
+      const maxQ = Math.max(...qtys, 0.00001);
+      const dec = maxP < 10 ? 4 : 2;
+
+      const deltaPct = minP > 0 ? (((prices[prices.length - 1] - prices[0]) / prices[0]) * 100) : 0;
+      document.getElementById('livePriceRange').textContent =
+        `Último: $${fmtMoney(prices[prices.length - 1], dec)} (${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(4)}%)`;
+
+      const xAt = i => padL + (i / (series.length - 1)) * plotW;
+      const yAt = p => padT + (1 - (p - minP) / spanP) * (plotH * 0.78);
+
+      const linePts = series.map((d, i) => `${xAt(i).toFixed(1)},${yAt(d.p).toFixed(1)}`).join(' ');
+      const areaPts = `${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${linePts} ${xAt(series.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)}`;
+
+      let gridHtml = '';
+      for (let g = 0; g <= 3; g++) {
+        const val = minP + (spanP * (3 - g)) / 3;
+        const y = padT + (g / 3) * (plotH * 0.78);
+        gridHtml += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#1e293b" stroke-dasharray="3,3" />`;
+        gridHtml += `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" fill="#93a4c3" font-size="10" text-anchor="end" font-family="monospace">${val.toFixed(dec)}</text>`;
+      }
+
+      const barW = Math.max(3, (plotW / series.length) * 0.62);
+      const volBars = series.map((d, i) => {
+        const bh = Math.max(2, (d.q / maxQ) * (plotH * 0.22));
+        const bx = xAt(i) - barW / 2;
+        const by = padT + plotH - bh;
+        const col = d.m ? 'rgba(239,68,68,0.42)' : 'rgba(16,185,129,0.42)';
+        return `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="1" />`;
+      }).join('');
+
+      const dots = series.map((d, i) => {
+        const cx = xAt(i).toFixed(1);
+        const cy = yAt(d.p).toFixed(1);
+        const col = d.m ? '#ef4444' : '#10b981';
+        const ts = d.t ? new Date(d.t).toISOString().slice(11, 23) : '--';
+        const role = d.m ? 'Maker / Sell' : 'Taker / Buy';
+        const tip = `<b>${symbol}</b> · ${ts} UTC<br/>Precio: <b>$${fmtMoney(d.p, dec)}</b><br/>Cantidad: <b>${d.q}</b><br/>Rol: ${role}<br/>AggTrade ID: <code>${d.a ?? '--'}</code>`;
+        return `<circle class="svg-interactive" cx="${cx}" cy="${cy}" r="3.6" fill="${col}" stroke="#090e18" stroke-width="1"
+          onmouseenter="showTip(event, '${tip.replace(/'/g, "\\'")}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />`;
+      }).join('');
+
+      const tStart = series[0].t ? new Date(series[0].t).toISOString().slice(11, 19) : '';
+      const tEnd = series[series.length - 1].t ? new Date(series[series.length - 1].t).toISOString().slice(11, 19) : '';
+
+      wrap.innerHTML = `
+        <svg class="dyn-svg" viewBox="0 0 ${W} ${H}">
+          <defs>
+            <linearGradient id="priceGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32" />
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          ${gridHtml}
+          ${volBars}
+          <polygon points="${areaPts}" fill="url(#priceGrad)" />
+          <polyline points="${linePts}" fill="none" stroke="#38bdf8" stroke-width="2" />
+          ${dots}
+          <text x="${padL}" y="${H - 8}" fill="#93a4c3" font-size="10" font-family="monospace">${tStart} UTC</text>
+          <text x="${W - padR}" y="${H - 8}" fill="#93a4c3" font-size="10" text-anchor="end" font-family="monospace">${tEnd} UTC</text>
+        </svg>
+      `;
+    }
+
+    function renderLiveThroughputChart(buffer, metricsHistory, isRunning) {
+      const wrap = document.getElementById('liveThroughputChartWrap');
+      const badge = document.getElementById('liveThroughputBadge');
+
+      let points = [];
+      if (isRunning && buffer.length >= 2) {
+        points = buffer;
+        const last = points[points.length - 1];
+        badge.className = 'pill pill-green';
+        badge.textContent = `EN VIVO · ${last.eps.toFixed(1)} ev/s · ${last.ms.toFixed(2)} ms`;
+      } else if (metricsHistory && metricsHistory.length >= 2) {
+        points = metricsHistory.map(h => ({
+          label: `${Math.round(h.elapsed)}s`,
+          eps: Number(h.rate || 0),
+          ms: buffer.length ? buffer[buffer.length - 1].ms : 0
+        }));
+        badge.className = 'pill pill-amber';
+        badge.textContent = 'Histórico última corrida';
+      } else {
+        badge.className = 'pill pill-amber';
+        badge.textContent = 'Sin muestras';
+        wrap.innerHTML = '<div style="height:220px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:0.82rem; background:#090e18; border-radius:8px; border:1px solid var(--border);">Inicia la ingesta para graficar eventos/segundo y latencia en vivo.</div>';
+        return;
+      }
+
+      const W = 560, H = 225, padL = 48, padR = 46, padT = 18, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const maxEps = Math.max(...points.map(p => p.eps), 10);
+      const maxMs = Math.max(...points.map(p => p.ms), 5);
+
+      const xAt = i => padL + (i / Math.max(points.length - 1, 1)) * plotW;
+      const yEps = v => padT + (1 - v / maxEps) * plotH;
+      const yMs = v => padT + (1 - v / maxMs) * plotH;
+
+      const epsPts = points.map((p, i) => `${xAt(i).toFixed(1)},${yEps(p.eps).toFixed(1)}`).join(' ');
+      const areaEps = `${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${epsPts} ${xAt(points.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)}`;
+      const msPts = points.map((p, i) => `${xAt(i).toFixed(1)},${yMs(p.ms).toFixed(1)}`).join(' ');
+
+      let grid = '';
+      for (let g = 0; g <= 3; g++) {
+        const y = padT + (g / 3) * plotH;
+        const epsVal = (maxEps * (3 - g)) / 3;
+        const msVal = (maxMs * (3 - g)) / 3;
+        grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#1e293b" stroke-dasharray="3,3" />`;
+        grid += `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" fill="#34d399" font-size="10" text-anchor="end" font-family="monospace">${epsVal.toFixed(0)}</text>`;
+        grid += `<text x="${W - padR + 6}" y="${(y + 3).toFixed(1)}" fill="#38bdf8" font-size="10" text-anchor="start" font-family="monospace">${msVal.toFixed(1)}ms</text>`;
+      }
+
+      const dots = points.map((p, i) => {
+        const cx = xAt(i).toFixed(1);
+        const cy = yEps(p.eps).toFixed(1);
+        const tip = `<b>Muestra ${p.label}</b><br/>Caudal: <b style="color:#34d399">${p.eps.toFixed(1)} ev/s</b><br/>Latencia IXSCAN: <b style="color:#38bdf8">${p.ms.toFixed(2)} ms</b>`;
+        return `<circle class="svg-interactive" cx="${cx}" cy="${cy}" r="3.5" fill="#10b981" stroke="#090e18" stroke-width="1"
+          onmouseenter="showTip(event, '${tip.replace(/'/g, "\\'")}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />`;
+      }).join('');
+
+      wrap.innerHTML = `
+        <svg class="dyn-svg" viewBox="0 0 ${W} ${H}">
+          <defs>
+            <linearGradient id="epsGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#10b981" stop-opacity="0.30" />
+              <stop offset="100%" stop-color="#10b981" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          ${grid}
+          <polygon points="${areaEps}" fill="url(#epsGrad)" />
+          <polyline points="${epsPts}" fill="none" stroke="#10b981" stroke-width="2.2" />
+          <polyline points="${msPts}" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5,3" />
+          ${dots}
+          <text x="${padL}" y="${H - 8}" fill="#93a4c3" font-size="10" font-family="monospace">${points[0].label}</text>
+          <text x="${W - padR}" y="${H - 8}" fill="#93a4c3" font-size="10" text-anchor="end" font-family="monospace">${points[points.length - 1].label}</text>
+        </svg>
+      `;
+    }
+
+    function renderDynamicAnalyticsCharts(data) {
+      // 1) Q5: Calidad de Volumen vs % Tamaños Repetidos
+      const q5 = data.q5_volume_quality || [];
+      if (q5.length) {
+        const W = 540, H = 240, padL = 42, padR = 16, padT = 24, padB = 34;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const step = plotW / q5.length;
+        const bw = Math.min(28, step * 0.34);
+        let grid = '';
+        for (let v = 0; v <= 100; v += 25) {
+          const y = padT + (1 - v / 100) * plotH;
+          grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1e293b" stroke-dasharray="3,3" />`;
+          grid += `<text x="${padL - 6}" y="${y + 3}" fill="#93a4c3" font-size="10" text-anchor="end">${v}</text>`;
+        }
+        const bars = q5.map((r, i) => {
+          const cx = padL + i * step + step / 2;
+          const qIdx = Number(r.volume_quality_index || 0);
+          const rep = Number(r.avg_repeated_size_pct || 0);
+          const h1 = (qIdx / 100) * plotH;
+          const h2 = (rep / 100) * plotH;
+          const tip = `<b>${r.symbol} (${r.asset_name})</b><br/>Categoría: ${r.category}<br/>Calidad Volumen: <b style="color:#34d399">${qIdx.toFixed(2)}/100</b><br/>% Tamaños Repetidos: <b style="color:#f87171">${rep.toFixed(2)}%</b><br/>Volumen: $${fmtMoney(r.total_volume_usdt)} USDT`;
+          const safeTip = tip.replace(/'/g, "\\'");
+          return `
+            <rect class="svg-interactive" x="${(cx - bw - 2).toFixed(1)}" y="${(padT + plotH - h1).toFixed(1)}" width="${bw}" height="${h1.toFixed(1)}" fill="#10b981" rx="3"
+              onmouseenter="showTip(event, '${safeTip}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />
+            <text x="${(cx - bw / 2 - 2).toFixed(1)}" y="${(padT + plotH - h1 - 4).toFixed(1)}" fill="#6ee7b7" font-size="9" text-anchor="middle">${qIdx.toFixed(1)}</text>
+            <rect class="svg-interactive" x="${(cx + 2).toFixed(1)}" y="${(padT + plotH - h2).toFixed(1)}" width="${bw}" height="${h2.toFixed(1)}" fill="#ef4444" rx="3"
+              onmouseenter="showTip(event, '${safeTip}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />
+            <text x="${(cx + bw / 2 + 2).toFixed(1)}" y="${(padT + plotH - h2 - 4).toFixed(1)}" fill="#fca5a5" font-size="9" text-anchor="middle">${rep.toFixed(0)}%</text>
+            <text x="${cx.toFixed(1)}" y="${H - 12}" fill="#e6edf7" font-size="10" font-weight="700" text-anchor="middle">${r.symbol.replace('USDT', '')}</text>
+          `;
+        }).join('');
+        document.getElementById('dynChartQ5').innerHTML = `
+          <svg class="dyn-svg" viewBox="0 0 ${W} ${H}">
+            ${grid}${bars}
+            <rect x="${W - 210}" y="6" width="9" height="9" fill="#10b981" rx="2"/><text x="${W - 197}" y="14" fill="#93a4c3" font-size="10">Índice Calidad</text>
+            <rect x="${W - 110}" y="6" width="9" height="9" fill="#ef4444" rx="2"/><text x="${W - 97}" y="14" fill="#93a4c3" font-size="10">% Repetidos</text>
+          </svg>`;
+      }
+
+      // 2) Q2: Lote exacto más repetido por activo
+      const q2 = data.q2_repeated_sizes || [];
+      if (q2.length) {
+        const bestMap = {};
+        q2.forEach(r => {
+          const occ = Number(r.occurrences || 0);
+          if (!bestMap[r.symbol] || occ > Number(bestMap[r.symbol].occurrences || 0)) bestMap[r.symbol] = r;
+        });
+        const topQ2 = Object.values(bestMap).sort((a, b) => Number(b.occurrences) - Number(a.occurrences));
+        const W = 540, H = 240, padL = 132, padR = 58, padT = 16, padB = 22;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const maxOcc = Math.max(...topQ2.map(r => Number(r.occurrences || 0)), 1);
+        const rowH = plotH / topQ2.length;
+        const bars = topQ2.map((r, i) => {
+          const occ = Number(r.occurrences || 0);
+          const bw = (occ / maxOcc) * plotW;
+          const y = padT + i * rowH + rowH * 0.2;
+          const bh = rowH * 0.6;
+          const cleanQty = String(r.qty).replace(/\.?0+$/, '');
+          const tip = `<b>${r.symbol}</b><br/>Lote exacto: <b>${cleanQty}</b><br/>Repeticiones: <b>${fmtInt(occ)}</b><br/>Volumen acumulado: $${fmtMoney(r.total_usdt)} USDT`;
+          return `
+            <text x="${padL - 8}" y="${(y + bh * 0.68).toFixed(1)}" fill="#e6edf7" font-size="10.5" font-family="monospace" text-anchor="end">${r.symbol.replace('USDT','')} (${cleanQty})</text>
+            <rect class="svg-interactive" x="${padL}" y="${y.toFixed(1)}" width="${Math.max(4, bw).toFixed(1)}" height="${bh.toFixed(1)}" fill="#38bdf8" rx="4"
+              onmouseenter="showTip(event, '${tip.replace(/'/g, "\\'")}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />
+            <text x="${(padL + bw + 6).toFixed(1)}" y="${(y + bh * 0.68).toFixed(1)}" fill="#bae6fd" font-size="10.5" font-weight="700" font-family="monospace">${fmtInt(occ)}</text>
+          `;
+        }).join('');
+        document.getElementById('dynChartQ2').innerHTML = `<svg class="dyn-svg" viewBox="0 0 ${W} ${H}">${bars}</svg>`;
+      }
+
+      // 3) Q3: Alto volumen con impacto de precio casi nulo
+      const q3 = (data.q3_zero_price_impact || []).slice(0, 6);
+      if (q3.length) {
+        const W = 540, H = 240, padL = 112, padR = 118, padT = 16, padB = 22;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const maxRat = Math.max(...q3.map(r => Number(r.volume_vs_avg_ratio || 0)), 1);
+        const rowH = plotH / q3.length;
+        const bars = q3.map((r, i) => {
+          const rat = Number(r.volume_vs_avg_ratio || 0);
+          const dp = Number(r.price_change_pct || 0);
+          const sc = Number(r.anomaly_score || 0);
+          const bw = (rat / maxRat) * plotW;
+          const y = padT + i * rowH + rowH * 0.18;
+          const bh = rowH * 0.62;
+          const col = sc >= 4 ? '#ef4444' : '#f59e0b';
+          const lbl = `${r.symbol.replace('USDT','')} ${String(r.window_start || '').slice(11,16)}`;
+          const tip = `<b>${r.symbol} · ${r.window_start} UTC</b><br/>Volumen: <b>$${fmtMoney(r.volume_usdt)} USDT</b> (${rat.toFixed(2)}x media)<br/>Cambio de precio: <b>${dp >= 0 ? '+' : ''}${dp.toFixed(5)}%</b><br/>Anomaly Score: <b>${sc}/4</b>`;
+          return `
+            <text x="${padL - 8}" y="${(y + bh * 0.68).toFixed(1)}" fill="#e6edf7" font-size="10.5" font-family="monospace" text-anchor="end">${lbl}</text>
+            <rect class="svg-interactive" x="${padL}" y="${y.toFixed(1)}" width="${Math.max(4, bw).toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="4"
+              onmouseenter="showTip(event, '${tip.replace(/'/g, "\\'")}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />
+            <text x="${(padL + bw + 6).toFixed(1)}" y="${(y + bh * 0.68).toFixed(1)}" fill="#fde68a" font-size="10" font-family="monospace">${rat.toFixed(2)}x (ΔP ${dp >= 0 ? '+' : ''}${dp.toFixed(4)}%)</text>
+          `;
+        }).join('');
+        document.getElementById('dynChartQ3').innerHTML = `<svg class="dyn-svg" viewBox="0 0 ${W} ${H}">${bars}</svg>`;
+      }
+
+      // 4) Q6: Burbujas Spread bps vs Anomaly Score
+      const q6 = data.q6_spread_vs_anomalies || [];
+      if (q6.length) {
+        const W = 540, H = 240, padL = 48, padR = 26, padT = 22, padB = 34;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const maxSp = Math.max(...q6.map(r => Number(r.avg_spread_bps || 0)), 0.5) * 1.15;
+        const maxTr = Math.max(...q6.map(r => Number(r.total_trades || 1)), 1);
+        let grid = '';
+        for (let s = 0; s <= 4; s++) {
+          const y = padT + (1 - s / 4) * plotH;
+          grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1e293b" stroke-dasharray="3,3" />`;
+          grid += `<text x="${padL - 6}" y="${y + 3}" fill="#93a4c3" font-size="10" text-anchor="end">${s}.0</text>`;
+        }
+        const bubbles = q6.map(r => {
+          const sp = Number(r.avg_spread_bps || 0);
+          const sc = Number(r.avg_anomaly_score || 0);
+          const tr = Number(r.total_trades || 1);
+          const cx = padL + (sp / maxSp) * plotW;
+          const cy = padT + (1 - sc / 4) * plotH;
+          const rad = 10 + Math.sqrt(tr / maxTr) * 20;
+          const tip = `<b>${r.symbol}</b><br/>Spread promedio: <b>${sp.toFixed(4)} bps</b><br/>Anomaly score prom.: <b>${sc.toFixed(2)} / 4</b><br/>Trades analizados: <b>${fmtInt(tr)}</b>`;
+          return `
+            <circle class="svg-interactive" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${rad.toFixed(1)}" fill="rgba(56,189,248,0.42)" stroke="#38bdf8" stroke-width="2"
+              onmouseenter="showTip(event, '${tip.replace(/'/g, "\\'")}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />
+            <text x="${cx.toFixed(1)}" y="${(cy + 3).toFixed(1)}" fill="#f8fafc" font-size="10" font-weight="700" text-anchor="middle" pointer-events="none">${r.symbol.replace('USDT','')}</text>
+          `;
+        }).join('');
+        document.getElementById('dynChartQ6').innerHTML = `
+          <svg class="dyn-svg" viewBox="0 0 ${W} ${H}">
+            ${grid}${bubbles}
+            <text x="${padL + plotW / 2}" y="${H - 8}" fill="#93a4c3" font-size="10" text-anchor="middle">Spread promedio (bps)</text>
+          </svg>`;
+      }
+
+      // 5) Q4: Tendencia horaria de alertas y score
+      const q4 = data.q4_hourly_anomalies || [];
+      if (q4.length) {
+        const W = 1080, H = 200, padL = 48, padR = 48, padT = 22, padB = 30;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const maxAl = Math.max(...q4.map(r => Number(r.high_alert_windows || 0)), 5);
+        const step = plotW / q4.length;
+        const bw = Math.min(54, step * 0.45);
+        const linePts = [];
+        const items = q4.map((r, i) => {
+          const cx = padL + i * step + step / 2;
+          const al = Number(r.high_alert_windows || 0);
+          const sc = Number(r.avg_anomaly_score || 0);
+          const bh = (al / maxAl) * plotH;
+          const sy = padT + (1 - sc / 4) * plotH;
+          linePts.push(`${cx.toFixed(1)},${sy.toFixed(1)}`);
+          const hr = String(r.hour_utc).padStart(2, '0') + ':00 UTC';
+          const tip = `<b>${hr}</b><br/>Alertas altas (score ≥ 3): <b style="color:#fbbf24">${al}</b><br/>Anomaly score prom.: <b>${sc.toFixed(2)} / 4</b><br/>Trades: ${fmtInt(r.total_trades)} · Vol: $${fmtMoney(r.total_volume_usdt)}`;
+          const safeTip = tip.replace(/'/g, "\\'");
+          return `
+            <rect class="svg-interactive" x="${(cx - bw / 2).toFixed(1)}" y="${(padT + plotH - bh).toFixed(1)}" width="${bw}" height="${Math.max(3, bh).toFixed(1)}" fill="rgba(245,158,11,0.55)" stroke="#f59e0b" rx="4"
+              onmouseenter="showTip(event, '${safeTip}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />
+            <text x="${cx.toFixed(1)}" y="${(padT + plotH - bh - 5).toFixed(1)}" fill="#fcd34d" font-size="10.5" font-weight="700" text-anchor="middle">${al} alertas</text>
+            <circle class="svg-interactive" cx="${cx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.5" fill="#38bdf8" stroke="#090e18" stroke-width="1.5"
+              onmouseenter="showTip(event, '${safeTip}')" onmousemove="moveTip(event)" onmouseleave="hideTip()" />
+            <text x="${cx.toFixed(1)}" y="${H - 10}" fill="#e6edf7" font-size="11" font-weight="700" text-anchor="middle">${hr}</text>
+          `;
+        }).join('');
+        document.getElementById('dynChartQ4').innerHTML = `
+          <svg class="dyn-svg" viewBox="0 0 ${W} ${H}">
+            <polyline points="${linePts.join(' ')}" fill="none" stroke="#38bdf8" stroke-width="2.2" />
+            ${items}
+          </svg>`;
+      }
+    }
+
     async function refreshLiveStatus() {
       try {
-        const res = await fetch('/api/status');
+        const res = await fetch('/api/status?symbol=' + encodeURIComponent(selectedLiveSymbol));
         const data = await res.json();
 
         const topo = data.topology || {};
@@ -1001,7 +1519,7 @@
                   : '<span class="pill pill-green">TAKER / BUY</span>')
               : '<span class="pill pill-amber">SIN DATOS</span>';
             return `
-              <div class="ticker-card">
+              <div class="ticker-card ${t.symbol === selectedLiveSymbol ? 'selected' : ''}" onclick="selectLiveCoin('${t.symbol}')">
                 <div class="ticker-top">
                   <span class="ticker-sym">${t.symbol}</span>
                   ${roleBadge}
@@ -1019,6 +1537,20 @@
             `;
           }).join('');
           document.getElementById('tickersContainer').innerHTML = tCards;
+
+          // Actualizar gráficas dinámicas en vivo (precio + caudal/latencia)
+          const avgLatencyMs = (mdb.tickers && mdb.tickers.length)
+            ? mdb.tickers.reduce((acc, t) => acc + Number(t.query_ms || 0), 0) / mdb.tickers.length
+            : 0;
+          livePerfBuffer.push({
+            label: new Date().toLocaleTimeString([], { hour12: false }),
+            eps: cons.running ? Number(met.instant_eps ?? met.avg_eps ?? 0) : 0,
+            ms: Number(avgLatencyMs.toFixed(2))
+          });
+          if (livePerfBuffer.length > 30) livePerfBuffer.shift();
+
+          renderLivePriceChart(mdb.chart_symbol || selectedLiveSymbol, mdb.price_series || []);
+          renderLiveThroughputChart(livePerfBuffer, met.history || [], Boolean(cons.running));
 
           const tapeRows = (mdb.recent_trades || []).map(tr => {
             const ts = tr.T ? new Date(Number(tr.T)).toISOString().slice(11, 23) : '--';
@@ -1038,6 +1570,9 @@
           }).join('');
           document.getElementById('liveTradesBody').innerHTML =
             tapeRows || '<tr><td colspan="6" style="color:var(--muted);">Colección binance.trades vacía. Inicia el consumidor.</td></tr>';
+        } else {
+          renderLivePriceChart(selectedLiveSymbol, []);
+          renderLiveThroughputChart(livePerfBuffer, met.history || [], Boolean(cons.running));
         }
       } catch (err) {
         document.getElementById('subtitleStatus').textContent = 'Servidor de dashboard desconectado.';
@@ -1203,7 +1738,8 @@ anomaly_score = ${L.layer4_anomaly_score} / 4</div>
           `;
         }
 
-        // Charts Gallery
+        // Gráficas Dinámicas Interactivas (SVG) + Galería PNG exportada
+        renderDynamicAnalyticsCharts(data);
         document.getElementById('chartsGallery').innerHTML = (data.charts || []).map(c => `
           <div class="chart-card">
             <img src="/charts/${encodeURIComponent(c)}?t=${Date.now()}" alt="${c}" />
