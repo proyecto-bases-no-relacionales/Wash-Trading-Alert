@@ -1,3 +1,5 @@
+<img width="708" height="282" alt="image" src="https://github.com/user-attachments/assets/bda7d442-9e62-46f9-842a-320ca09c1aee" />
+
 # Detección de Wash Trading
 Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Otoño 2026.
 
