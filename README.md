@@ -2,6 +2,7 @@
 
 # Detección de Wash Trading
 Proyecto final de la materia de Bases de Datos No Relacionales en el periodo Otoño 2026.
+[Detección de indicios de wash trading con Binance.pdf](https://github.com/user-attachments/files/36557555/Deteccion.de.indicios.de.wash.trading.con.Binance.pdf)
 
 ## Tabla de Contenidos
 
